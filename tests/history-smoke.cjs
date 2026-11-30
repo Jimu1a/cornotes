@@ -13,7 +13,7 @@ for(const W of [280,320,375,430])for(const n of [0,1,20,21,100,500]){
  if(n<=20){check(!sc.hasHistory(),'short history');results.push({W,n});continue;}
  const seen=new Set(initial.map(x=>x.noteId));let maxRows=0, max=sc.historyStatus().maxOffset;
  for(let p=0;p<=max+40;p+=40){sc.historyScroll(p===0?0:40);strokes=0;sc.draw(ctx,100+p);if(sc.historyStatus().offset>0){check(sc.historyStatus().kind==='continuous-3d-mesh'&&sc.historyStatus().drawnFaces>0,'history mesh');check(strokes===0,'flat history stroke');}const labels=sc.labels().filter(x=>x.type==='content');maxRows=Math.max(maxRows,sc.historyStatus().drawnRows);for(const v of labels){seen.add(v.noteId);if(v.historyBand===1){check(v.x-v.w/2>=21.99&&v.x+v.w/2<=W-21.99,'bounds');const hit=sc.pick(v.x,Math.min(H-1,Math.max(0,v.y)));if(v.y>=0&&v.y<H)check(hit&&hit.noteId===v.noteId,'pick '+v.noteId);}}}
- check(seen.size===n,'missing '+W+'/'+n+': '+seen.size);check(maxRows<=9,'virtual rows');check(sc.historyStatus().offset===max,'end bound');
+ check(sc.historyStatus().geometrySource==='shared-crown-growth','shared crown constructor');if(n>=100)check(new Set(sc.historyStatus().growthCounts).size>=3,'nonuniform growth arms');check(seen.size===n,'missing '+W+'/'+n+': '+seen.size);check(maxRows<=9,'virtual rows');check(sc.historyStatus().offset===max,'end bound');
  sc.historyScroll(-max-100);check(sc.historyStatus().offset===0,'start bound');
  sc.historyScroll(Math.min(max,420));sc.rotate(73,0);sc.draw(ctx,900);let old=sc.labels().find(v=>v.historyBand===1&&v.y>0&&v.y<H);check(old,'anchor not visible '+W+'/'+n);
  const st=sc.historyStatus(), sc2=createColonyScene(g,W,H,true,null,'text',false);

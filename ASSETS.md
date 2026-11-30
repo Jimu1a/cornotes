@@ -11,3 +11,6 @@ index.html：3727237 字节，blob SHA `682f612efab756234e8ccaa176b02cdc89d6dbc8
 
 ## V1.2.25
 index.html blob `6ac102c2ec1ba895adbfdca721b440c39f95c30e`；原资源映射及 marine-preview.html 保持不变。
+
+## V1.2.26
+index.html blob `930a7d75d47aac4e49bfacda3682fb6ef560c9e0`；225 个资源键及 marine-preview.html 保持不变。
