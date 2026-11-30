@@ -24,3 +24,13 @@ for(const W of [280,320,375,430])for(const n of [0,1,20,21,100,500]){
 }
 
 console.log(JSON.stringify(results,null,2));
+
+const lensSrc=source.split('/* BEGIN HISTORY LENS */')[1].split('/* END HISTORY LENS */')[0];
+const {historyLensPlan}=new Function(lensSrc+';return {historyLensPlan}')();
+for(const w of [280,320,375,430,860])for(const lower of [false,true]){const depth=lower?48:36,plan=historyLensPlan(w,350,depth,lower);check(plan.length>0&&plan.length<=40,'lens strip count');check(plan.some(q=>q.sw<w*.96),'lens magnification');check(plan.every(q=>q.sx>=0&&q.sx+q.sw<=w+.001&&q.sy>=0&&q.sy+q.sh<=350+.001&&q.dy>=0&&q.dy+q.dh<=depth),'lens sample bounds');check(plan.reduce((n,q)=>n+q.dh,0)===depth,'lens coverage');}
+let edgeState;ctx.canvas={__historyGlassHint:(hint,edges)=>{edgeState=edges}};
+const edgeScene=createColonyScene(group(100),375,350,true,null,'text',false);
+edgeScene.draw(ctx,100);check(!edgeState.top&&edgeState.bottom,'initial edge');
+const edgeMax=edgeScene.historyStatus().maxOffset;edgeScene.historyScroll(edgeMax/2);edgeScene.draw(ctx,101);check(edgeState.top&&edgeState.bottom,'middle edge');
+edgeScene.historyScroll(edgeMax);edgeScene.draw(ctx,102);check(edgeState.top&&!edgeState.bottom,'end edge');
+console.log('10 lens plans and 3 edge states passed');
