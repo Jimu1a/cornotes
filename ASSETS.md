@@ -17,3 +17,6 @@ index.html blob `930a7d75d47aac4e49bfacda3682fb6ef560c9e0`；225 个资源键及
 
 ## V1.2.27
 index.html blob `f05995c267fa98f1d7decac2d97935530b248e6f`；原资源映射及 marine-preview.html 不变。
+
+## V1.2.28
+index.html blob `88b50333da3f3504bc82309983d130d2ce7a8e97`；原资源映射及 marine-preview.html 不变。
