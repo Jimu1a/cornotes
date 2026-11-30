@@ -8,3 +8,6 @@
 
 ## V1.2.24
 index.html：3727237 字节，blob SHA `682f612efab756234e8ccaa176b02cdc89d6dbc8`；内嵌资源 225 个键，原资源映射未修改。marine-preview.html 保持上述原 blob 不变。两个完整 HTML 正文已通过 Git blob 获取，未逐项验证资源解码/外部可用性。测试脚本 tests/history-smoke.cjs（不含用户数据）。
+
+## V1.2.25
+index.html blob `6ac102c2ec1ba895adbfdca721b440c39f95c30e`；原资源映射及 marine-preview.html 保持不变。
