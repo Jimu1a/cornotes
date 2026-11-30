@@ -9,3 +9,6 @@
 git clone https://github.com/conconconcong/cornotes.git
 git log -8 --oneline
 检查 index.html 与 marine-preview.html 非空及相关资源；用静态 HTTP 服务预览并在手机浏览器测试。原始 GitHub 文件或 clone 可绕开内容接口的大文件限制。保持仓库现有 Pages 配置，发布后单独验证预览链接和版本。
+
+## V1.2.24 恢复补充
+main 当前版本见 index.html title 与 CHANGELOG.md。迁移分支 cornotes-recovery-20261130.1 固定于 11866de92bf8851083bd4aebbe4c46ed2cd721a3。大 HTML 若 contents 或 raw 接口失败，可读取递归 Git tree 确认 blob SHA，再用 Git blob 接口恢复完整正文。验证脚本：node tests/history-smoke.cjs。真实浏览器验收仍需进行；不要将模拟 Canvas 测试当作设备验收。

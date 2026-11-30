@@ -1,0 +1,26 @@
+/* Node.js: node tests/history-smoke.cjs (from repository root). Mock canvas; not browser/device testing. */
+const fs=require('node:fs');const source=fs.readFileSync('index.html','utf8');const a=source.indexOf('const BUNDLE=')+13,e=source.indexOf('\n',a);const b=JSON.parse(source.slice(a,e-1));
+const cache={};function load(id,from=''){if(id.startsWith('.')){let p=from.split('/').slice(0,-1);for(const q of id.split('/')){if(q==='..')p.pop();else if(q!=='.')p.push(q)}id=p.join('/')}id=id.replace(/\.js$/,'');if(cache[id])return cache[id].exports;let m=cache[id]={exports:{}};new Function('require','module','exports',b.mods[id])(x=>load(x,id),m,m.exports);return m.exports}
+const {createColonyScene}=load('core/colony-scene');
+const check=(v,msg)=>{if(!v)throw Error(msg)};
+const ctx=new Proxy({measureText:t=>({width:String(t).length*6})},{get:(o,k)=>k in o?o[k]:(()=>{}),set:(o,k,v)=>(o[k]=v,true)});
+const group=n=>[{id:'text',kind:'text',name:'文字',recentWindow:true,items:Array.from({length:n},(_,i)=>({historyRank:i,record:{id:'r'+i,title:'记录'+i},block:{id:'b'+i,type:i%3===0?'image':'text',src:i%3===0?'img'+i:'',text:'记录'+i}}))}];
+const results=[];
+for(const W of [280,320,375,430])for(const n of [0,1,20,21,100,500]){
+ const H=350, g=group(n), sc=createColonyScene(g,W,H,true,null,'text',false);
+ sc.draw(ctx,100);let initial=sc.labels().filter(x=>x.type==='content');
+ check(initial.length===Math.min(n,20),'initial '+W+'/'+n+': '+initial.length);
+ if(n<=20){check(!sc.hasHistory(),'short history');results.push({W,n});continue;}
+ const seen=new Set(initial.map(x=>x.noteId));let maxRows=0, max=sc.historyStatus().maxOffset;
+ for(let p=0;p<=max+40;p+=40){sc.historyScroll(p===0?0:40);sc.draw(ctx,100+p);const labels=sc.labels().filter(x=>x.type==='content');maxRows=Math.max(maxRows,sc.historyStatus().drawnRows);for(const v of labels){seen.add(v.noteId);if(v.historyBand===1){check(v.x-v.w/2>=21.99&&v.x+v.w/2<=W-21.99,'bounds');const hit=sc.pick(v.x,Math.min(H-1,Math.max(0,v.y)));if(v.y>=0&&v.y<H)check(hit&&hit.noteId===v.noteId,'pick '+v.noteId);}}}
+ check(seen.size===n,'missing '+W+'/'+n+': '+seen.size);check(maxRows<=9,'virtual rows');check(sc.historyStatus().offset===max,'end bound');
+ sc.historyScroll(-max-100);check(sc.historyStatus().offset===0,'start bound');
+ sc.historyScroll(Math.min(max,420));sc.rotate(73,0);sc.draw(ctx,900);let old=sc.labels().find(v=>v.historyBand===1&&v.y>0&&v.y<H);check(old,'anchor not visible '+W+'/'+n);
+ const st=sc.historyStatus(), sc2=createColonyScene(g,W,H,true,null,'text',false);
+ check(sc2.historyRestore({offset:st.offset,anchor:old.noteId,anchorY:old.y,angle:st.angle}),'restore');
+ sc2.draw(ctx,901);let restored=sc2.labels().find(v=>v.noteId===old.noteId);check(restored&&Math.abs(restored.y-old.y)<.001,'anchor drift');
+ const before=sc2.labels().filter(v=>v.historyBand===1).map(v=>[v.noteId,v.x,v.y,v.w,v.h]);sc2.draw(ctx,902,()=>({width:320,height:180}));const after=sc2.labels().filter(v=>v.historyBand===1).map(v=>[v.noteId,v.x,v.y,v.w,v.h]);check(JSON.stringify(before)===JSON.stringify(after),'media geometry drift');
+ results.push({W,n,maxRows,seen:seen.size});
+}
+
+console.log(JSON.stringify(results,null,2));

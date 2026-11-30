@@ -5,3 +5,6 @@
 | index.html | 3726248 | cd0b861ccc2ae8c96be41c1fee1e0fe7944a660a |
 | marine-preview.html | 2354145 | 3bbaf400cd679c47bd71b19345e501f22c161d46 |
 完整源码与内嵌/外部资源依赖需 clone 后检查；不保证所有模型素材独立存档。早期 HTML、V30 系列微信开发包、截图及运动源码若需恢复，在获得原始文件后校验版本、大小与 SHA256，再放入持久化文件库或私有源码仓库，并更新真实资源路径。当前没有确认的持久化归档目录，不虚构路径或声称全部已备份。公开仓库严禁上传密钥和真实用户数据。
+
+## V1.2.24
+index.html：3727237 字节，blob SHA `682f612efab756234e8ccaa176b02cdc89d6dbc8`；内嵌资源 225 个键，原资源映射未修改。marine-preview.html 保持上述原 blob 不变。两个完整 HTML 正文已通过 Git blob 获取，未逐项验证资源解码/外部可用性。测试脚本 tests/history-smoke.cjs（不含用户数据）。
