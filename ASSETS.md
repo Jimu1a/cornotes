@@ -20,3 +20,6 @@ index.html blob `f05995c267fa98f1d7decac2d97935530b248e6f`；原资源映射及 
 
 ## V1.2.28
 index.html blob `88b50333da3f3504bc82309983d130d2ce7a8e97`；原资源映射及 marine-preview.html 不变。
+
+## V1.2.29
+index.html blob `f2c9515481b64439a7f8e4b32e69bad4dc28c76a`；原资源映射及 marine-preview.html 不变。
