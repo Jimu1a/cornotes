@@ -23,3 +23,6 @@ index.html blob `88b50333da3f3504bc82309983d130d2ce7a8e97`；原资源映射及 
 
 ## V1.2.29
 index.html blob `f2c9515481b64439a7f8e4b32e69bad4dc28c76a`；原资源映射及 marine-preview.html 不变。
+
+## V1.2.30
+index.html blob `7b6c6520f5e486ece7b6a62a487f543fe942cdf8`；原 BUNDLE、225 个资源键与 marine-preview.html 不变。
