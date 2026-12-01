@@ -26,3 +26,6 @@ index.html blob `f2c9515481b64439a7f8e4b32e69bad4dc28c76a`；原资源映射及 
 
 ## V1.2.30
 index.html blob `7b6c6520f5e486ece7b6a62a487f543fe942cdf8`；原 BUNDLE、225 个资源键与 marine-preview.html 不变。
+
+## V1.2.31
+index.html：3725075 字节，blob SHA fd3051fef3f2a011cc36bd6e623be9539e7af0dc；BUNDLE 内 225 个资源键保持不变，未新增/替换图片或模型资源。marine-preview.html 保持不变。
