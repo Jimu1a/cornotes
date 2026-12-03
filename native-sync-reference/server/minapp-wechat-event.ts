@@ -25,3 +25,9 @@ export function minappWechatMessage(event: unknown, triggerEventType: string, ap
 
   return message;
 }
+
+/** Recognize control-shaped text even when the exact binding parser rejects it. */
+export function isBindingControlText(content: unknown): content is string {
+  return typeof content === 'string' &&
+    /^\s*绑定(?:[\s:：]|$|[A-Za-z0-9_-]{22}(?![A-Za-z0-9_-]))/u.test(content);
+}

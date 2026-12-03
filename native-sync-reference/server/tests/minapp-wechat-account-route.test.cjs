@@ -1,7 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { wechatAccountRoute } = require('../../.ingest-dist/server/minapp-wechat-account-route.js');
-const { wechatBindingController } = require('../../.ingest-dist/miniprogram/wechat-binding-controller.js');
+const { wechatBindingController } = require('../../.ingest-dist/miniprogram/core/wechat-binding-controller.js');
 
 function fixture() {
   const namespaces=new Map();
@@ -140,4 +140,18 @@ test('if unlink is serialized first, concurrent trusted delivery cannot write ba
   assert.deepEqual(await revoked,{status:'unbound'});
   assert.equal((await delivered).status,'waiting_binding');
   assert.deepEqual(await route.listText(),[]);
+});
+
+test('binding typo and historical control-shaped notes never surface to an account', async () => {
+  const f=fixture(), route=f.api('accountA');
+  const code=(await route.issue()).code;
+  assert.equal((await route.receive(event(bindCmd(code)))).status,'bound');
+  f.setNow(102000);
+  for (const content of ['绑定：'+code,'绑定:'+code,'绑定'+code]) {
+    assert.equal((await route.receive(event(content))).status,'unavailable');
+  }
+  assert.equal(f.state().notes.size,0);
+  f.state().notes.set('old',{account:'accountA',message_key:'old',msg_type:'text',body:JSON.stringify({Content:'绑定：'+code})});
+  assert.equal((await route.receive(event('绑定银行卡后记得关提醒'))).status,'queued');
+  assert.deepEqual((await route.listText()).map(r=>r.text),['绑定银行卡后记得关提醒']);
 });

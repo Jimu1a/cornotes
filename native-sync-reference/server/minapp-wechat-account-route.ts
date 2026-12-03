@@ -1,4 +1,4 @@
-import { minappWechatMessage } from './minapp-wechat-event';
+import { isBindingControlText, minappWechatMessage } from './minapp-wechat-event';
 import { minappWechatInbox, type PrivateInbox } from './minapp-wechat-inbox';
 import { parseBindCommand, wechatBinding, type Account, type BindingTransaction } from './minapp-wechat-binding';
 
@@ -37,7 +37,7 @@ function visibleContent(row: InboxRow) {
   // This bounded reader deliberately returns text only; raw payload contains
   // account/sender metadata and media references that are not public URLs.
   const text=object(JSON.parse(row.body))?.Content;
-  if (row.msg_type!=='text' || typeof text!=='string' || parseBindCommand(text)) return null;
+  if (row.msg_type!=='text' || typeof text!=='string' || isBindingControlText(text)) return null;
   return {key:row.message_key, text};
 }
 
@@ -79,7 +79,7 @@ export function wechatAccountRoute(store: OwnedStore, config: {
       const text=message.Content;
       // Do not write controls to either inbox. Fail closed even for a malformed
       // command-shaped text, so a typo cannot publish part of a binding code.
-      if (isText && typeof text==='string' && /^\s*绑定(?:\s|$)/u.test(text)) {
+      if (isText && isBindingControlText(text)) {
         if (!parseBindCommand(text)) return {status:'unavailable'};
         const status=await bind.redeem(sender,text);
         return {status:status==='bound'?'bound':'unavailable'};

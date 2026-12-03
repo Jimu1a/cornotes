@@ -1,6 +1,6 @@
 import { createHash } from 'crypto';
 import { isDeepStrictEqual } from 'util';
-import { minappWechatMessage } from './minapp-wechat-event';
+import { isBindingControlText, minappWechatMessage } from './minapp-wechat-event';
 
 type InboxRow = { message_key: string; msg_type: string; body: string };
 
@@ -25,7 +25,8 @@ export function minappWechatInbox(config: {
 }) {
   return async (event: unknown): Promise<{ status: 'queued' | 'duplicate' | 'ignored' }> => {
     const message = minappWechatMessage(event, config.triggerEventType, config.appId);
-    if (message.MsgType === 'event') return { status: 'ignored' };
+    if (message.MsgType === 'event' ||
+        (message.MsgType === 'text' && isBindingControlText(message.Content))) return { status: 'ignored' };
     const sender = message.FromUserName;
     const id = message.MsgId;
     // WeChat message IDs can exceed the JS safe integer range.

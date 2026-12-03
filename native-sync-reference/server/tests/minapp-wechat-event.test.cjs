@@ -48,3 +48,24 @@ test('private inbox acknowledges a replay and propagates an uncommitted write fa
   assert.equal(rows.size, 1);
   await assert.rejects(receive(delivery(Number.MAX_SAFE_INTEGER + 1)), /message ID/);
 });
+
+test('raw WeChat ingress never writes binding controls, including malformed ones', async () => {
+  const { minappWechatInbox } = require('../../.ingest-dist/server/minapp-wechat-inbox.js');
+  const code = 'abcdefghijklmnopqrstuv';
+  const writes = [];
+  const receive = minappWechatInbox({ triggerEventType: trigger, appId, inbox: {
+    async insert(row) { writes.push(row); },
+    async find() { return null; },
+  } });
+  const delivery = Content => ({ eventType: trigger, data: { subject: 'WeChatMessage',
+    payload: { ...payload, FromUserName: 'fixture-sender', MsgId: '18446744073709551615', Content },
+  } });
+  for (const text of ['绑定 '+code, '  绑定：'+code, '绑定:'+code, '绑定'+code, '绑定']) {
+    assert.deepEqual(await receive(delivery(text)), {status:'ignored'});
+  }
+  assert.equal(writes.length,0);
+  await assert.rejects(receive({...delivery('绑定 '+code),eventType:'sdk'}), /Untrusted/);
+  assert.deepEqual(await receive(delivery('绑定银行卡后记得关闭短信提醒')), {status:'queued'});
+  assert.equal(writes.length,1);
+  assert.equal(JSON.parse(writes[0].body).Content,'绑定银行卡后记得关闭短信提醒');
+});
