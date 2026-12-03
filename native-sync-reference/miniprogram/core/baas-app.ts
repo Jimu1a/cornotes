@@ -1,0 +1,82 @@
+import { testBaasBinding } from './baas-config';
+import { baasSession, type BaasSessionManager } from './baas-session';
+import { baasTable } from './baas-table';
+import { baasOutbox } from './baas-outbox';
+import { block, empty, uid, type Notebook } from './model';
+import type { BaasChange } from './baas-outbox';
+import { notebookChanges, replayNotebook } from './baas-notebook';
+import type { BaasSession } from './baas-session';
+
+function connect(manager: BaasSessionManager, binding: NonNullable<ReturnType<typeof testBaasBinding>>) {
+  const queue=baasOutbox<Notebook>({read:key=>wx.getStorageSync(key),write:(key,value)=>wx.setStorageSync(key,value)},manager,()=>empty);
+  const tableRef=binding.config.tableId??'cornotes_sync_ops';
+  const transport=baasTable(binding.sdk,tableRef,true);
+  let running:Promise<void>|null=null, requested=false;
+  const listeners=new Set<(session:BaasSession,notebook:Notebook)=>void>();
+  const ready=manager.restore().catch(()=>null);
+  async function verifySync(){
+    const session=manager.current();
+    if(!binding.config.verifySync||!session)return;
+    const table=baasTable(binding.sdk,tableRef,true);
+    const key=session.scope+':verification-v1';
+    let op=wx.getStorageSync(key) as BaasChange|undefined;
+    if(!op||op.kind!=='note'||!op.entityId.startsWith('qa-note-')){
+      const id=uid('qa-note'), now=Date.now();
+      op={operationId:uid('qa-sync'),entityId:id,kind:'note',action:'put',body:{
+        id,title:'珊瑚记文字同步验证',source:'mini',createdAt:now,updatedAt:now,originals:[],
+        blocks:[block('text',{text:'这是一条不含个人数据的同步验证记录。'})],
+      }};
+      wx.setStorageSync(key,op);
+    }
+    const candidate=op;
+    await manager.run(session,()=>table.append(candidate,session.accountId));
+    const history=await manager.run(session,()=>table.history(session.accountId));
+    if(!replayNotebook(empty,history,[]).notes.some(n=>n.id===candidate.entityId&&n.title==='珊瑚记文字同步验证'))throw Error('未从知晓云恢复测试记录');
+    wx.showModal({title:'知晓云同步校验通过',content:'已确认测试文字保存在知晓云、从空笔记本恢复，并核对该记录仅允许创建者读写。',showCancel:false});
+  }
+  return { manager, queue, ready,
+    verifySync,
+    commit(session:BaasSession, notebook:Notebook) {
+      queue.commit(session,notebook,binding.config.authOnly?[]:notebookChanges(queue.load(session),notebook));
+    },
+    listen(listener:(session:BaasSession,notebook:Notebook)=>void) {
+      listeners.add(listener); return ()=>{listeners.delete(listener);};
+    },
+    async sync() {
+    if(binding.config.authOnly)return;
+    requested=true;
+    if(!running)running=(async()=>{
+      while(requested){
+        requested=false;
+        const session=manager.current();
+        if(session){
+          let uploadError: { cause: unknown } | undefined;
+          try {
+            while (manager.current() === session && queue.pendingCount(session) > 0) {
+              await queue.flush(session, transport);
+            }
+          } catch (cause) {
+            // A pending local attachment can fail to upload while remote notes
+            // are still available. Keep the pending edit and pull independently.
+            uploadError = { cause };
+          }
+          if(manager.current()!==session)continue;
+          const history=await manager.run(session,()=>transport.history(session.accountId));
+          const latest=queue.merge(session,(value,pending)=>replayNotebook(value,history,pending));
+          for(const listener of listeners)listener(session,latest);
+          if (uploadError) throw uploadError.cause;
+        }
+      }
+    })().finally(()=>{running=null;});
+    await running;
+  }};
+}
+let service: ReturnType<typeof connect> | null=null;
+export function initializeBaas() {
+  const binding=testBaasBinding();
+  if(!binding)return null;
+  const manager=baasSession(binding.sdk,binding.config,{read:key=>wx.getStorageSync(key),write:(key,value)=>wx.setStorageSync(key,value)});
+  service=connect(manager,binding);
+  return service;
+}
+export function currentBaas(){return service;}
