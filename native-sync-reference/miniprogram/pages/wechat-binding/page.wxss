@@ -1,0 +1,16 @@
+page { background:#f8f8f5; color:#1e2422; }
+.screen { min-height:100vh; box-sizing:border-box; padding:56rpx 34rpx; padding-bottom:calc(56rpx + env(safe-area-inset-bottom)); }
+.intro, .card, .challenge { display:flex; flex-direction:column; }
+.intro { margin-bottom:34rpx; }
+.title { font-size:48rpx; font-weight:600; }
+.subtitle, .detail, .warning { font-size:28rpx; line-height:1.55; }
+.subtitle { margin-top:12rpx; }
+.card { border-radius:28rpx; background:#fff; gap:20rpx; padding:28rpx; }
+.status { font-weight:600; font-size:34rpx; }
+.challenge { padding:18rpx; background:#ddece5; border-radius:18rpx; gap:10rpx; }
+.code { font-family:monospace; font-size:32rpx; line-height:1.5; word-break:break-all; }
+.warning { color:#8d361f; }
+.primary, .secondary { width:100%; min-height:88rpx; font-size:30rpx; border-radius:18rpx; }
+.primary { background:#ff765b; color:#1e2422; }
+.secondary { background:#eef4f1; color:#1e2422; }
+button::after { border:0; }

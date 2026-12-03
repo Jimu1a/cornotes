@@ -1,0 +1,29 @@
+<view class="screen">
+  <view class="intro">
+    <text class="title">绑定微信公众号</text>
+    <text class="subtitle">把发给公众号的内容，收进当前账户的珊瑚簇。</text>
+  </view>
+  <view wx:if="{{!available}}" class="card">
+    <text class="detail">绑定功能还没有开通，当前不会发送任何请求。</text>
+  </view>
+  <view wx:elif="{{!signedIn}}" class="card">
+    <text class="detail">请先登录珊瑚记，再回来绑定。</text>
+  </view>
+  <view wx:else class="card">
+    <text class="status">{{status === 'bound' ? '已绑定' : (status === 'unbound' ? '未绑定' : '等待确认')}}</text>
+    <text wx:if="{{warning}}" class="warning">{{warning}}</text>
+    <block wx:if="{{status === 'bound'}}">
+      <text class="detail">之后发到公众号的内容会归入当前账户。</text>
+      <button class="secondary" bindtap="onUnlink" disabled="{{!!busy || confirming}}" loading="{{busy === 'unlinking'}}">解除绑定</button>
+    </block>
+    <block wx:else>
+      <view wx:if="{{code}}" class="challenge">
+        <text class="detail">在官方公众号发送下面这条消息：</text>
+        <text class="code" user-select>绑定 {{code}}</text>
+        <text class="detail">剩余 {{left}} 秒。发出后，回到这里查看绑定状态。</text>
+      </view>
+      <button class="primary" bindtap="onIssue" disabled="{{!!busy || confirming}}" loading="{{busy === 'issuing'}}">{{code ? '重新获取绑定码' : '获取绑定码'}}</button>
+    </block>
+    <button class="secondary" bindtap="onRefresh" disabled="{{!!busy || confirming}}" loading="{{busy === 'checking'}}">刷新绑定状态</button>
+  </view>
+</view>

@@ -1,7 +1,16 @@
-import { createHash } from 'node:crypto';
+import { createHash } from 'crypto';
+import { isDeepStrictEqual } from 'util';
 import { minappWechatMessage } from './minapp-wechat-event';
 
 type InboxRow = { message_key: string; msg_type: string; body: string };
+
+function samePayload(existing: string, body: string): boolean {
+  try {
+    return isDeepStrictEqual(JSON.parse(existing), JSON.parse(body));
+  } catch {
+    return false;
+  }
+}
 
 export interface PrivateInbox {
   /** The backend must enforce a unique index on message_key. */
@@ -38,7 +47,7 @@ export function minappWechatInbox(config: {
       // A retry can follow either a unique-index collision or a committed
       // write whose acknowledgement was lost.
       const existing = await config.inbox.find(message_key).catch(() => null);
-      if (existing?.message_key === message_key && existing.msg_type === msg_type) {
+      if (existing?.message_key === message_key && existing.msg_type === msg_type && samePayload(existing.body, body)) {
         return { status: 'duplicate' };
       }
       throw writeError;
