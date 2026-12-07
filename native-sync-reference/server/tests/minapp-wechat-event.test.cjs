@@ -85,3 +85,32 @@ test('official messages form deterministic sync operations without forwarding bi
   assert.equal(minappWechatNote(make('location', { Location_X: '91', Location_Y: '1' }), config), null);
   assert.equal(minappWechatNote(make('image', { MediaId: 'fixture' }), config), null);
 });
+
+test('official journal writes owner ACL, recognizes replays and rejects a different owner', async () => {
+  const { minappWechatJournal } = require('../../.ingest-dist/server/minapp-wechat-journal.js');
+  const id = 'oa-' + 'c'.repeat(64);
+  const entry = { operation_id: id, entity_id: id, kind: 'note', action: 'put', body: '{}' };
+  let saved;
+  class Query {
+    compare(key, op, value) { assert.deepEqual([key, op, value], ['operation_id', '=', id]); }
+  }
+  class TableObject {
+    setQuery() { return this; } limit() { return this; }
+    async find() { return { data: { objects: saved ? [saved] : [] } }; }
+    create() {
+      let fields;
+      return {
+        set(values) { fields = values; },
+        async save() { saved = fields; },
+      };
+    }
+  }
+  const write = minappWechatJournal({ Query, TableObject }, 'fixture-journal');
+  assert.equal(await write(entry, 11), 'saved');
+  assert.deepEqual(saved.read_perm, ['user:11']);
+  assert.deepEqual(saved.write_perm, ['user:11']);
+  assert.equal(await write(entry, 11), 'duplicate');
+  await assert.rejects(write(entry, 12), /confirmed account/);
+  saved.read_perm = ['user:*'];
+  await assert.rejects(write(entry, 11), /confirmed account/);
+});
