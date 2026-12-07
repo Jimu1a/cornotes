@@ -24,7 +24,7 @@ export interface MinappBindingStore {
   replace(expected: MinappBindingRow, next: MinappBindingRow): Promise<boolean>;
 }
 
-const makeCode = () => randomBytes(12).toString('base64url');
+const makeCode = () => randomBytes(12).toString('base64').replace(/\+/g, '-').replace(/\//g, '_');
 const fresh = () => randomBytes(24).toString('hex');
 const digest = (code: string) => createHash('sha256').update('cornotes-bind-v1:' + code).digest('hex');
 const codePattern = /^[A-Za-z0-9_-]{16}$/;
