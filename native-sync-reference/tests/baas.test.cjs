@@ -143,3 +143,31 @@ test('a failed private upload preserves the pending note and still pulls remote 
     global.wx = previousWx;
   }
 });
+
+test('binding invocations use the authenticated SDK session and send no account override', async () => {
+  const { storage, sdk } = fixture();
+  const config = require('../dist/core/baas-config.js');
+  const previousBinding = config.testBaasBinding;
+  const previousWx = global.wx;
+  const calls = [];
+  sdk.invoke = async (...args) => {
+    calls.push(args);
+    return { code: 0, data: { state: 'waiting_wechat', code: 'fixture_code_123' } };
+  };
+  config.testBaasBinding = () => ({ sdk, config: { ...cfg, officialBindingFunction: 'cornotes_binding' } });
+  global.wx = { getStorageSync: storage.read, setStorageSync: storage.write };
+  try {
+    const { initializeBaas } = require('../dist/core/baas-app.js');
+    const service = initializeBaas();
+    await service.ready;
+    const session = await service.manager.wechat();
+    assert.equal((await service.officialBinding(session, 'start')).code, 'fixture_code_123');
+    assert.deepEqual(calls, [['cornotes_binding', { action: 'start' }, true]]);
+    await service.manager.logout();
+    await assert.rejects(service.officialBinding(session, 'status'), /登录状态已变化/);
+    assert.equal(calls.length, 1);
+  } finally {
+    config.testBaasBinding = previousBinding;
+    global.wx = previousWx;
+  }
+});
