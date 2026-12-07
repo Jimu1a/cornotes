@@ -65,3 +65,23 @@ test('binding codes never enter the ordinary WeChat inbox', async () => {
   } };
   await assert.rejects(receive(event), error => /private binding handler/.test(error.message) && !error.message.includes(code));
 });
+
+test('official messages form deterministic sync operations without forwarding binding commands', () => {
+  const { minappWechatNote } = require('../../.ingest-dist/server/minapp-wechat-note.js');
+  const config = { appId, triggerEventType: trigger, now: 1700000000000 };
+  const make = (kind, fields) => ({ eventType: trigger, data: { subject: 'WeChatMessage', payload: {
+    _AppId: appId, MsgType: kind, FromUserName: 'fixture-sender', MsgId: '18446744073709551615',
+    CreateTime: '1700000000', ...fields,
+  } } });
+  const delivery = make('text', { Content: '阅读资料 https://example.com/article' });
+  const row = minappWechatNote(delivery, config);
+  assert.match(row.entity_id, /^oa-[a-f0-9]{64}$/);
+  assert.deepEqual(minappWechatNote(delivery, config), row);
+  const note = JSON.parse(row.body);
+  assert.equal(note.source, 'official');
+  assert.deepEqual(note.blocks.map(block => block.kind), ['link']);
+  assert.match(note.blocks[0].caption, /阅读资料/);
+  assert.equal(minappWechatNote(make('text', { Content: '绑定 fixture_code_123' }), config), null);
+  assert.equal(minappWechatNote(make('location', { Location_X: '91', Location_Y: '1' }), config), null);
+  assert.equal(minappWechatNote(make('image', { MediaId: 'fixture' }), config), null);
+});
