@@ -171,3 +171,27 @@ test('binding invocations use the authenticated SDK session and send no account 
     global.wx = previousWx;
   }
 });
+
+test('the sync journal restores an official note with mixed blocks and preserves its origin', () => {
+  const id = 'oa-' + '0'.repeat(64);
+  const note = {
+    id, title: '公众号收录', source: 'official', createdAt: 1, updatedAt: 1,
+    originals: ['阅读资料 https://example.com/article'],
+    blocks: [
+      block('text', { text: '阅读资料' }, 'a'),
+      block('link', { url: 'https://example.com/article' }, 'b'),
+    ],
+  };
+  const membership = { groupId: 'cornotes-default-inspiration', noteId: id, blockId: 'a' };
+  const ops = [
+    { operationId: 'official-note-op', entityId: id, kind: 'note', action: 'put', body: note },
+    { operationId: 'official-member-op', entityId: JSON.stringify([membership.groupId,id,'a']), kind: 'membership', action: 'put', body: membership },
+  ];
+  const notebook = replayNotebook(empty, ops, []);
+  assert.deepEqual(notebook.notes, [note]);
+  assert.deepEqual(notebook.memberships, [membership]);
+  const edited = { ...notebook, notes: [{ ...note, title: '修改标题' }] };
+  assert.equal(notebookChanges(notebook, edited)[0].body.source, 'official');
+  const legacy = { ...note, id: 'official-123' };
+  assert.deepEqual(notebookChanges(empty, { ...empty, notes: [legacy] }), []);
+});
