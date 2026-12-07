@@ -25,7 +25,9 @@
 
 ## 2026-12-07 绑定表与原生联调
 
-- 已在现有免费生产环境创建 cornotes_wechat_bindings。客户端禁止新增，行默认读写仅授予创建者。已核实 account_id、sender_key、binding_status、verified_at、code_hash、revision，以及 account_id 和 sender_key 各自的唯一索引。
-- JSON 是代码需要的目标表结构。上线前还需核实 expires_at 已保存、verified_at 可为空，并建立 code_hash 唯一索引。
+- 已在现有免费生产环境创建 cornotes_wechat_bindings。客户端禁止新增，行默认读写仅授予创建者。已核实七个字段，以及 account_id、sender_key 和 code_hash 各自的唯一索引。
+- JSON 是代码需要的目标表结构。已核实 expires_at 为数字，verified_at 改为可选。
 - 服务端代码覆盖生成、公众号认领、小程序二次确认、过期、解绑和消息归属判断。部署前需验证知晓云存储对版本的条件更新是原子的，并实测 SDK 外层登录身份。公众号旧消息不因重新绑定自动转移。
-- 原生工程同步候选构建使用 CORNOTES_BAAS_BINDING_FUNCTION 接入已验收的生产函数。完整界面改动仍在本地原生工作树，普通构建未启用。59 项本地测试通过，绑定服务未部署，媒体与跨设备隔离仍待生产验证。
+- 原生工程同步候选构建使用 CORNOTES_BAAS_BINDING_FUNCTION 接入已验收的生产函数。完整界面改动仍在本地原生工作树，普通构建未启用。60 项本地测试和 7 项发布构建检查通过，绑定服务未部署，媒体与跨设备隔离仍待生产验证。
+
+存储适配器使用账号及旧版本作为更新条件，新增行显式关闭客户端读写，并检查服务端实际返回的权限。测试 SDK 是本地模拟。上线前仍须实测真实知晓云运行时支持私有行权限和并发条件更新。
