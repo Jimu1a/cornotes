@@ -7,3 +7,5 @@
 - 本仓库为公开 Web 原型仓库，不等于微信小程序完整工程。不要把任何真实用户数据、微信密钥、云端凭据或私有开发包提交到此处。
 
 当前增量版本 V1.2.32（恢复基线不变）。[版本记录](CHANGELOG.md) · [源码级历史回归](tests/history-smoke.cjs)，运行 `node tests/history-smoke.cjs`。Web 预览与微信工程分别维护。
+
+最新独立网页验收版：[web-preview](web-preview/README.md)（连续记录列表、横竖多图排版和长按操作，保留原型基准）。
