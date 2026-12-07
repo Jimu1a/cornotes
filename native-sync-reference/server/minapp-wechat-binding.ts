@@ -50,6 +50,11 @@ function publicState(row: MinappBindingRow | null, now: number): PublicState {
   return state;
 }
 
+export async function minappWechatBindingStatus(event: unknown, store: MinappBindingStore, now = Date.now) {
+  const accountId = sdkAccount(event);
+  return { state: publicState(await store.byAccount(accountId), now()) };
+}
+
 export function minappWechatBinding(config: {
   appId: string;
   triggerEventType: string;
