@@ -3,6 +3,7 @@
 type Credentials = { username: string; password: string } | { email: string; password: string };
 export interface BaasSdk {
   init(clientId: string, options: { env?: string; autoLogin: false; logLevel: 'error' }): void;
+  invoke?(name: string, data: Record<string, string>, sync: true): Promise<unknown>;
   auth: {
     loginWithWechat(data: null, options: { createUser: boolean }): Promise<unknown>;
     login(fields: Credentials): Promise<unknown>;
@@ -11,7 +12,7 @@ export interface BaasSdk {
     logout(): Promise<unknown>;
   };
 }
-export type BaasTestConfig = { clientId: string; environmentId: string; authOnly?: boolean; verifySync?: boolean; tableId?: number; syncCandidate?: boolean };
+export type BaasTestConfig = { clientId: string; environmentId: string; authOnly?: boolean; verifySync?: boolean; tableId?: number; syncCandidate?: boolean; officialBindingFunction?: string };
 export type BaasSession = Readonly<{ accountId: number; scope: string }>;
 type Key = { read(key: string): unknown; write(key: string, value: unknown): void };
 
