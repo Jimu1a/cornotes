@@ -14,6 +14,22 @@ function connect(manager: BaasSessionManager, binding: NonNullable<ReturnType<ty
   let running:Promise<void>|null=null, requested=false;
   const listeners=new Set<(session:BaasSession,notebook:Notebook)=>void>();
   const ready=manager.restore().catch(()=>null);
+  const bindingName = binding.config.officialBindingFunction;
+  const invoke = binding.sdk.invoke;
+  const officialBinding = bindingName && invoke ? async (
+    session: BaasSession, action: 'status' | 'start' | 'confirm' | 'unbind', code?: string,
+  ) => {
+    const response = await manager.run(session, () => invoke.call(binding.sdk, bindingName,
+      action === 'confirm' && code ? { action, code } : { action }, true));
+    const result = response as { code?: number; data?: { state?: string; code?: string; expiresAt?: number } };
+    const value = result?.data;
+    if (result?.code !== 0 || !value || !value.state ||
+        !['unbound', 'waiting_wechat', 'awaiting_confirmation', 'bound', 'expired'].includes(value.state) ||
+        (value.code !== undefined && (action !== 'start' || !/^[A-Za-z0-9_-]{16}$/.test(value.code)))) {
+      throw new Error('暂时无法确认公众号绑定状态');
+    }
+    return value;
+  } : null;
   async function verifySync(){
     const session=manager.current();
     if(!binding.config.verifySync||!session)return;
@@ -34,7 +50,7 @@ function connect(manager: BaasSessionManager, binding: NonNullable<ReturnType<ty
     if(!replayNotebook(empty,history,[]).notes.some(n=>n.id===candidate.entityId&&n.title==='珊瑚记文字同步验证'))throw Error('未从知晓云恢复测试记录');
     wx.showModal({title:'知晓云同步校验通过',content:'已确认测试文字保存在知晓云、从空笔记本恢复，并核对该记录仅允许创建者读写。',showCancel:false});
   }
-  return { manager, queue, ready,
+  return { manager, queue, ready, officialBinding,
     verifySync,
     commit(session:BaasSession, notebook:Notebook) {
       queue.commit(session,notebook,binding.config.authOnly?[]:notebookChanges(queue.load(session),notebook));
