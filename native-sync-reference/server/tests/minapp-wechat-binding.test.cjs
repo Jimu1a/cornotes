@@ -84,3 +84,53 @@ test('expired, forged and concurrent claims cannot create a second binding', asy
   assert.deepEqual(results.sort(), ['claimed', 'rejected']);
   await assert.rejects(service.handleSdk({ eventType: 'sdk', data: { action: 'start', account_id: 21 } }), /Authenticated/);
 });
+
+test('binding storage uses a revision-qualified update and clears confirmation on unlink', async () => {
+  const { minappBindingStore } = require('../../.ingest-dist/server/minapp-wechat-binding-store.js');
+  const row = {
+    account_id: 17, sender_key: 'a'.repeat(64), binding_status: 'bound',
+    verified_at: '2026-12-07T00:00:00.000Z',
+    code_hash: 'b'.repeat(48), expires_at: 0, revision: 'c'.repeat(48),
+  };
+  let saved = { ...row, read_perm: [], write_perm: [] };
+  let submittedFilter;
+  class Query {
+    filters = {};
+    compare(key, op, value) { assert.equal(op, '='); this.filters[key] = value; }
+  }
+  class TableObject {
+    setQuery(query) { this.query = query; return this; }
+    limit() { return this; }
+    async find() {
+      const match = Object.entries(this.query.filters).every(([key, value]) => saved[key] === value);
+      return { data: { objects: match ? [{ ...saved }] : [] } };
+    }
+    getWithoutData(query) {
+      let fields, unset;
+      return {
+        set(values) { fields = values; },
+        unset(key) { unset = key; },
+        async update(options) {
+          assert.deepEqual(options, { enableTrigger: false });
+          submittedFilter = query.filters;
+          if (!Object.entries(query.filters).every(([key, value]) => saved[key] === value)) {
+            return { data: { succeed: 0 } };
+          }
+          assert.ok(!Object.hasOwn(fields, 'account_id'));
+          saved = { ...saved, ...fields };
+          if (unset) delete saved[unset];
+          return { data: { succeed: 1 } };
+        },
+      };
+    }
+  }
+  const store = minappBindingStore({ Query, TableObject }, 'fixture-bindings');
+  const unlink = { ...row, sender_key: 'released-' + 'e'.repeat(48), binding_status: 'unbound', verified_at: null, revision: 'd'.repeat(48) };
+  assert.equal(await store.replace(row, unlink), true);
+  assert.deepEqual(submittedFilter, { account_id: row.account_id, revision: row.revision });
+  assert.deepEqual(await store.byAccount(17), unlink);
+  assert.equal(await store.replace(row, { ...row, revision: 'f'.repeat(48) }), false);
+  assert.deepEqual(await store.byAccount(17), unlink);
+  saved.read_perm = ['user:*'];
+  await assert.rejects(store.byAccount(17), /no client read or write permission/);
+});
