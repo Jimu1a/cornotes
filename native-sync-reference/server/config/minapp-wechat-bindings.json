@@ -1,8 +1,12 @@
 {
   "name": "cornotes_wechat_bindings",
   "description": "公众号账户绑定，仅服务端访问",
-  "row_write_perm": [],
-  "row_read_perm": [],
+  "row_write_perm": [
+    "user:{created_by}"
+  ],
+  "row_read_perm": [
+    "user:{created_by}"
+  ],
   "write_perm": [],
   "schema": {
     "fields": [
@@ -30,6 +34,27 @@
       {
         "name": "verified_at",
         "type": "date",
+        "constraints": {
+          "required": false
+        }
+      },
+      {
+        "name": "code_hash",
+        "type": "string",
+        "constraints": {
+          "required": true
+        }
+      },
+      {
+        "name": "expires_at",
+        "type": "number",
+        "constraints": {
+          "required": true
+        }
+      },
+      {
+        "name": "revision",
+        "type": "string",
         "constraints": {
           "required": true
         }
