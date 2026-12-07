@@ -1,0 +1,39 @@
+{
+  "name": "cornotes_wechat_bindings",
+  "description": "公众号账户绑定，仅服务端访问",
+  "row_write_perm": [],
+  "row_read_perm": [],
+  "write_perm": [],
+  "schema": {
+    "fields": [
+      {
+        "name": "account_id",
+        "type": "integer",
+        "constraints": {
+          "required": true
+        }
+      },
+      {
+        "name": "sender_key",
+        "type": "string",
+        "constraints": {
+          "required": true
+        }
+      },
+      {
+        "name": "binding_status",
+        "type": "string",
+        "constraints": {
+          "required": true
+        }
+      },
+      {
+        "name": "verified_at",
+        "type": "date",
+        "constraints": {
+          "required": true
+        }
+      }
+    ]
+  }
+}
