@@ -48,3 +48,20 @@ test('private inbox acknowledges a replay and propagates an uncommitted write fa
   assert.equal(rows.size, 1);
   await assert.rejects(receive(delivery(Number.MAX_SAFE_INTEGER + 1)), /message ID/);
 });
+
+test('binding codes never enter the ordinary WeChat inbox', async () => {
+  const { minappWechatInbox } = require('../../.ingest-dist/server/minapp-wechat-inbox.js');
+  const receive = minappWechatInbox({
+    triggerEventType: trigger, appId,
+    inbox: {
+      async insert() { assert.fail('binding proof must not be stored in the inbox'); },
+      async find() { assert.fail('binding proof must not reach inbox lookup'); },
+    },
+  });
+  const code = 'fixture_code_123';
+  const event = { eventType: trigger, data: {
+    subject: 'WeChatMessage',
+    payload: { ...payload, Content: '绑定 ' + code, MsgId: '4', FromUserName: 'fixture-sender' },
+  } };
+  await assert.rejects(receive(event), error => /private binding handler/.test(error.message) && !error.message.includes(code));
+});
