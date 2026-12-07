@@ -17,6 +17,12 @@ export function minappWechatInbox(config: {
   return async (event: unknown): Promise<{ status: 'queued' | 'duplicate' | 'ignored' }> => {
     const message = minappWechatMessage(event, config.triggerEventType, config.appId);
     if (message.MsgType === 'event') return { status: 'ignored' };
+    if (message.MsgType === 'text' && typeof message.Content === 'string' &&
+        /^绑定[ \t]+[A-Za-z0-9_-]{16}$/.test(message.Content.trim())) {
+      // The binding endpoint must handle the proof separately. Until wired,
+      // fail explicitly without retaining the code or acknowledging a save.
+      throw new Error('Binding command requires the private binding handler');
+    }
     const sender = message.FromUserName;
     const id = message.MsgId;
     // WeChat message IDs can exceed the JS safe integer range.
