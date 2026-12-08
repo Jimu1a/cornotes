@@ -195,3 +195,22 @@ test('the sync journal restores an official note with mixed blocks and preserves
   const legacy = { ...note, id: 'official-123' };
   assert.deepEqual(notebookChanges(empty, { ...empty, notes: [legacy] }), []);
 });
+
+test('switching sync tables retains existing records and rejects conflicting operation replays', () => {
+  const { combineSyncHistory } = require('../dist/core/baas-notebook.js');
+  const make = (id, title) => ({
+    id, title, source: 'mini', createdAt: 1, updatedAt: 1, originals: [],
+    blocks: [block('text', { text: title }, 'block')],
+  });
+  const write = (operationId, note) => ({ operationId, entityId: note.id, kind: 'note', action: 'put', body: note });
+  const oldRecord = write('old-initial', make('old-stable', '保留旧记录'));
+  const shared = write('original-operation', make('changed', '原有标题'));
+  const edited = write('new-operation', make('changed', '新设备编辑后的标题'));
+  const history = combineSyncHistory([oldRecord, shared], [shared, edited]);
+  assert.equal(history.length, 3);
+  const restored = replayNotebook(empty, history, []);
+  assert.deepEqual(restored.notes.map(note => note.title), ['保留旧记录', '新设备编辑后的标题']);
+  const replayedOldOperation = replayNotebook(empty, combineSyncHistory([shared, edited], [shared]), []);
+  assert.equal(replayedOldOperation.notes[0].title, '新设备编辑后的标题');
+  assert.throws(() => combineSyncHistory([shared], [{ ...shared, body: edited.body }]), /内容不一致/);
+});
