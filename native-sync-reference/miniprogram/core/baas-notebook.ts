@@ -35,6 +35,20 @@ function validNote(v:unknown,id:string):v is Note {
     Array.isArray(v.blocks)&&v.blocks.length>0&&v.blocks.every(b=>isObject(b)&&typeof b.id==='string'&&kinds.includes(String(b.kind))&&
       ['text','url','src','cover','caption'].every(k=>typeof b[k]==='string'))&&eligibleNote(v as unknown as Note);
 }
+export function combineSyncHistory(legacy: BaasChange[], active: BaasChange[]): BaasChange[] {
+  const previous = new Map(legacy.map(change => [change.operationId, change]));
+  const newOperations = active.filter(change => {
+    const prior = previous.get(change.operationId);
+    if (!prior) return true;
+    if (prior.entityId !== change.entityId || prior.kind !== change.kind || prior.action !== change.action ||
+        JSON.stringify(prior.body) !== JSON.stringify(change.body)) {
+      throw Error('新旧同步表的同一条操作内容不一致，本机记录已保留');
+    }
+    return false;
+  });
+  return [...legacy, ...newOperations];
+}
+
 export function replayNotebook(base:Notebook,ops:BaasChange[],pending:BaasChange[]):Notebook {
   const current=clone(base);
   const notes=new Map(current.notes.map(n=>[n.id,n]));
