@@ -4,13 +4,16 @@ import { baasTable } from './baas-table';
 import { baasOutbox } from './baas-outbox';
 import { block, empty, uid, type Notebook } from './model';
 import type { BaasChange } from './baas-outbox';
-import { notebookChanges, replayNotebook } from './baas-notebook';
+import { combineSyncHistory, notebookChanges, replayNotebook } from './baas-notebook';
 import type { BaasSession } from './baas-session';
 
 function connect(manager: BaasSessionManager, binding: NonNullable<ReturnType<typeof testBaasBinding>>) {
   const queue=baasOutbox<Notebook>({read:key=>wx.getStorageSync(key),write:(key,value)=>wx.setStorageSync(key,value)},manager,()=>empty);
   const tableRef=binding.config.tableId??'cornotes_sync_ops';
   const transport=baasTable(binding.sdk,tableRef,true);
+  const legacyRef = binding.config.legacyTableId;
+  if (legacyRef === tableRef) throw Error('旧同步表不能和当前同步表相同');
+  const legacy = legacyRef === undefined ? null : baasTable(binding.sdk, legacyRef, true);
   let running:Promise<void>|null=null, requested=false;
   const listeners=new Set<(session:BaasSession,notebook:Notebook)=>void>();
   const ready=manager.restore().catch(()=>null);
@@ -77,7 +80,11 @@ function connect(manager: BaasSessionManager, binding: NonNullable<ReturnType<ty
             uploadError = { cause };
           }
           if(manager.current()!==session)continue;
-          const history=await manager.run(session,()=>transport.history(session.accountId));
+          const history = await manager.run(session, async () => {
+            const previous = legacy ? await legacy.history(session.accountId) : [];
+            const active = await transport.history(session.accountId);
+            return combineSyncHistory(previous, active);
+          });
           const latest=queue.merge(session,(value,pending)=>replayNotebook(value,history,pending));
           for(const listener of listeners)listener(session,latest);
           if (uploadError) throw uploadError.cause;
