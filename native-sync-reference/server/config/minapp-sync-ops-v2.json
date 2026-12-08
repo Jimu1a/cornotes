@@ -1,0 +1,16 @@
+{
+  "name": "cornotes_sync_ops_v2",
+  "description": "珊瑚记同步记录，默认仅创建者可读写",
+  "write_perm": ["user:*"],
+  "row_read_perm": ["user:{created_by}"],
+  "row_write_perm": ["user:{created_by}"],
+  "schema": {
+    "fields": [
+      { "name": "operation_id", "type": "string", "constraints": { "required": true } },
+      { "name": "entity_id", "type": "string", "constraints": { "required": true } },
+      { "name": "kind", "type": "string", "constraints": { "required": true } },
+      { "name": "action", "type": "string", "constraints": { "required": true } },
+      { "name": "body", "type": "string", "constraints": { "required": true } }
+    ]
+  }
+}
