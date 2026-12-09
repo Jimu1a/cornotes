@@ -85,6 +85,27 @@ test('expired, forged and concurrent claims cannot create a second binding', asy
   await assert.rejects(service.handleSdk({ eventType: 'sdk', data: { action: 'start', account_id: 21 } }), /Authenticated/);
 });
 
+test('an expired pending claim releases the sender while a confirmed binding retains it', async () => {
+  const { service, sdk, wx, advance } = fixture();
+  const abandoned = await sdk(31, 'start');
+  assert.equal(await service.claimFromWechat(wx('绑定 ' + abandoned.code)), 'claimed');
+  const blocked = await sdk(32, 'start');
+  assert.equal(await service.claimFromWechat(wx('绑定 ' + blocked.code)), 'rejected');
+
+  advance(300_000);
+  assert.deepEqual(await sdk(31, 'status'), { state: 'expired' });
+  const replacement = await sdk(32, 'start');
+  assert.equal(await service.claimFromWechat(wx('绑定 ' + replacement.code)), 'claimed');
+  assert.equal(await service.claimFromWechat(wx('绑定 ' + abandoned.code)), 'rejected');
+  assert.deepEqual(await sdk(31, 'confirm', abandoned.code), { state: 'unbound' });
+  assert.deepEqual(await sdk(32, 'confirm', replacement.code), { state: 'bound' });
+
+  advance(300_000);
+  const competing = await sdk(33, 'start');
+  assert.equal(await service.claimFromWechat(wx('绑定 ' + competing.code)), 'rejected');
+  assert.equal(await service.resolveOwner(wx('account still bound')), 32);
+});
+
 test('binding storage uses a revision-qualified update and clears confirmation on unlink', async () => {
   const { minappBindingStore } = require('../../.ingest-dist/server/minapp-wechat-binding-store.js');
   const row = {
