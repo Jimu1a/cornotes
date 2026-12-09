@@ -68,6 +68,13 @@ export function minappWechatBinding(config: {
   const senderKey = (sender: string) => createHmac('sha256', config.identityPepper)
     .update(JSON.stringify(['cornotes-wechat-binding-v1', config.appId, sender])).digest('hex');
 
+  function release(row: MinappBindingRow) {
+    return store.replace(row, {
+      ...row, sender_key: 'released-' + fresh(), binding_status: 'unbound',
+      verified_at: null, code_hash: fresh(), expires_at: 0, revision: fresh(),
+    });
+  }
+
   async function handleSdk(event: unknown): Promise<{ state: PublicState; code?: string; expiresAt?: number }> {
     const accountId = sdkAccount(event);
     const input = object(object(event)?.data);
@@ -91,11 +98,7 @@ export function minappWechatBinding(config: {
     }
     if (input.action === 'unbind') {
       if (!current || state === 'unbound') return { state: 'unbound' };
-      const changed = await store.replace(current, {
-        ...current, sender_key: 'released-' + fresh(), binding_status: 'unbound',
-        verified_at: null, code_hash: fresh(), expires_at: 0, revision: fresh(),
-      });
-      if (!changed) throw new Error('Binding state changed; try again');
+      if (!await release(current)) throw new Error('Binding state changed; try again');
       return { state: 'unbound' };
     }
     if (!current || state !== 'awaiting_confirmation') return { state };
@@ -121,7 +124,10 @@ export function minappWechatBinding(config: {
     const row = await store.byCodeHash(digest(match[1]));
     if (!row || row.expires_at <= now()) return 'rejected';
     if (row.binding_status === 'awaiting_confirmation') return row.sender_key === key ? 'claimed' : 'rejected';
-    if (row.binding_status !== 'waiting_wechat' || await store.bySenderKey(key)) return 'rejected';
+    if (row.binding_status !== 'waiting_wechat') return 'rejected';
+    const previousClaim = await store.bySenderKey(key);
+    if (previousClaim && (previousClaim.binding_status !== 'awaiting_confirmation' ||
+        previousClaim.expires_at > now() || !await release(previousClaim))) return 'rejected';
     const changed = await store.replace(row, {
       ...row, sender_key: key, binding_status: 'awaiting_confirmation', revision: fresh(),
     });
