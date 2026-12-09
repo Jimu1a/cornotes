@@ -84,6 +84,16 @@ test('official messages form deterministic sync operations without forwarding bi
   assert.equal(minappWechatNote(make('text', { Content: '绑定 fixture_code_123' }), config), null);
   assert.equal(minappWechatNote(make('location', { Location_X: '91', Location_Y: '1' }), config), null);
   assert.equal(minappWechatNote(make('image', { MediaId: 'fixture' }), config), null);
+  const article = 'https://mp.weixin.qq.com/s/example';
+  const articleNote = JSON.parse(minappWechatNote(make('link', { Title: '文章', Description: '摘要', Url: article }), config).body);
+  assert.equal(articleNote.title, '文章');
+  assert.deepEqual(articleNote.blocks.map(({ kind, url, caption }) => ({ kind, url, caption })),
+    [{ kind: 'link', url: article, caption: '摘要' }]);
+  const video = 'https://v.qq.com/x/cover/example.html';
+  const videoNote = JSON.parse(minappWechatNote(make('link', { Title: '视频', Url: video }), config).body);
+  assert.equal(videoNote.blocks[0].kind, 'link');
+  assert.equal(videoNote.blocks[0].url, video);
+  assert.equal(videoNote.blocks[0].src, '');
 });
 
 test('official journal writes owner ACL, recognizes replays and rejects a different owner', async () => {
