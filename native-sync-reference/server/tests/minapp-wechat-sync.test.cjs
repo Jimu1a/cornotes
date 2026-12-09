@@ -3,13 +3,17 @@ const assert = require('node:assert/strict');
 const { createHmac } = require('node:crypto');
 const { createInboxSync } = require('../../.ingest-dist/server/minapp-wechat-sync-entry.js');
 
-test('only committed inbox rows are journaled for the account bound when the message was sent', async () => {
+function fixture() {
   const appId = 'fixture-official';
   const identityPepper = 'fixture-only-not-a-production-secret';
   const sender = 'fixture-sender';
   const time = 1700000010000;
   const journal = [];
+  const retries = [];
   let durableRow;
+  let readFailures = [];
+  let failAfterCommit = false;
+  let journalReadFailure;
   const binding = {
     account_id: 17,
     sender_key: createHmac('sha256', identityPepper)
@@ -30,11 +34,17 @@ test('only committed inbox rows are journaled for the account bound when the mes
     async get(id) {
       assert.equal(this.name, 42);
       assert.equal(id, durableRow?.id);
+      if (readFailures.length) throw readFailures.shift();
       return { data: durableRow };
     }
     limit() { return this; }
     setQuery(query) { this.query = query; return this; }
     async find() {
+      if (this.name === 99 && journalReadFailure) {
+        const error = journalReadFailure;
+        journalReadFailure = undefined;
+        throw error;
+      }
       const rows = this.name === 'cornotes_wechat_bindings' ? [binding] : journal;
       return { data: { objects: rows.filter(row => this.query.filters.every(([k, v]) => row[k] === v)) } };
     }
@@ -43,11 +53,19 @@ test('only committed inbox rows are journaled for the account bound when the mes
       let fields;
       return {
         set(values) { fields = values; },
-        async save() { journal.push(fields); },
+        async save() {
+          journal.push(fields);
+          if (failAfterCommit) {
+            failAfterCommit = false;
+            journalReadFailure = { code: 'ECONNRESET' };
+            throw { status: 503 };
+          }
+        },
       };
     }
   }
-  const receive = createInboxSync({ appId, identityPepper, inboxTable: 42, journalTable: 99 }, { Query, TableObject }, () => time);
+  const receive = createInboxSync({ appId, identityPepper, inboxTable: 42, journalTable: 99 },
+    { Query, TableObject }, () => time, async delay => { retries.push(delay); });
   function event(fields = {}) {
     durableRow = {
       id: 'fixture-row', message_key: 'fixture-key', msg_type: 'text',
@@ -60,6 +78,12 @@ test('only committed inbox rows are journaled for the account bound when the mes
       subject: 'FlexSchema', event: 'on_create', schema_id: 42, after: { id: durableRow.id },
     } };
   }
+  return { event, receive, journal, retries, time, setReadFailures: errors => { readFailures = errors; },
+    loseNextWriteAcknowledgement: () => { failAfterCommit = true; } };
+}
+
+test('only committed inbox rows are journaled for the account bound when the message was sent', async () => {
+  const { event, receive, journal, time } = fixture();
   await assert.rejects(receive({ ...event(), eventType: 'sdk' }), /Untrusted/);
   await assert.rejects(receive({ ...event(), data: { ...event().data, schema_id: 43 } }), /Untrusted/);
   await assert.rejects(receive(event({ app_id: 'another-official' })), /Invalid/);
@@ -68,12 +92,38 @@ test('only committed inbox rows are journaled for the account bound when the mes
   assert.deepEqual(await receive(event({ Content: '绑定 fixture_code_123' })), { status: 'pending_or_unsupported' });
   assert.equal(journal.length, 0);
   assert.deepEqual(await receive(event()), { status: 'saved' });
-  assert.deepEqual(await receive({eventType: 'flex_schema', data: {
-    id: durableRow.id, body: 'forged text must not be used',
+  assert.deepEqual(await receive({ eventType: 'flex_schema', data: {
+    id: event().data.after.id, body: 'forged text must not be used',
   }}), { status: 'duplicate' });
   assert.equal(journal.length, 1);
   assert.equal(journal[0].created_by, 17);
   assert.deepEqual(journal[0].read_perm, ['user:17']);
   assert.deepEqual(journal[0].write_perm, ['user:17']);
   assert.equal(JSON.parse(journal[0].body).source, 'official');
+});
+
+test('the official inbox retries transient failures and deduplicates a committed write with a lost response', async () => {
+  const { event, receive, journal, retries, setReadFailures, loseNextWriteAcknowledgement } = fixture();
+  setReadFailures([{ code: 500 }]);
+  loseNextWriteAcknowledgement();
+  assert.deepEqual(await receive(event()), { status: 'duplicate' });
+  assert.deepEqual(retries, [150, 450]);
+  assert.equal(journal.length, 1);
+  assert.deepEqual(journal[0].read_perm, ['user:17']);
+});
+
+test('the official inbox stops on a permanent failure and reports a transient outage after three attempts', async () => {
+  const { event, receive, journal, retries, setReadFailures } = fixture();
+  const invalid = new Error('invalid column');
+  invalid.status = 400;
+  setReadFailures([invalid]);
+  await assert.rejects(receive(event()), error => error === invalid);
+  assert.deepEqual(retries, []);
+
+  const offline = new Error('service unavailable');
+  offline.response = { status: 503 };
+  setReadFailures([offline, offline, offline]);
+  await assert.rejects(receive(event()), error => error === offline);
+  assert.deepEqual(retries, [150, 450]);
+  assert.equal(journal.length, 0);
 });
