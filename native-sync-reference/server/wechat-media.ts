@@ -1,5 +1,6 @@
 import type { Attachment, MediaSource } from './types';
-import { detectMediaMime, IngestProblem } from './worker';
+import { detectMediaMime } from './media-format';
+import { IngestProblem } from './worker';
 
 const wechatApi = 'https://api.weixin.qq.com';
 const mediaHosts = new Set([
