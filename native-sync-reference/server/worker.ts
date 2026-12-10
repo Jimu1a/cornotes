@@ -1,5 +1,6 @@
 import { block, classify, host, newTitle, parsePaste, validUrl } from '../miniprogram/core/model';
 import type { Attachment, CloudBlock, IngestRepository, Lease, LinkMetadataSource, MediaKind, MediaPart, MediaSource, SavePayload } from './types';
+import { detectMediaMime } from './media-format';
 
 const imageLimit = 5 * 1024 * 1024;
 const videoLimit = 15 * 1024 * 1024;
@@ -16,14 +17,6 @@ async function within<T>(ms: number, run: (signal: AbortSignal) => Promise<T>) {
       timer = setTimeout(() => { ctrl.abort(); reject(new IngestProblem('upstream_timeout')); }, ms);
     })]);
   } finally { if (timer !== undefined) clearTimeout(timer); }
-}
-export function detectMediaMime(content: Uint8Array, kind: MediaKind) {
-  const b = Buffer.from(content.buffer, content.byteOffset, content.byteLength);
-  if (kind === 'video') return b.length >= 12 && b.subarray(4, 8).toString() === 'ftyp' ? 'video/mp4' : undefined;
-  if (b.length >= 4 && b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return 'image/jpeg';
-  if (b.length >= 8 && b.subarray(0, 8).equals(Buffer.from('89504e470d0a1a0a', 'hex'))) return 'image/png';
-  if (['GIF87a', 'GIF89a'].includes(b.subarray(0, 6).toString())) return 'image/gif';
-  if (b.length >= 12 && b.subarray(0, 4).toString() === 'RIFF' && b.subarray(8, 12).toString() === 'WEBP') return 'image/webp';
 }
 const clean = (s?: string) => s?.replace(/[\x00-\x1F\x7F]+/g, ' ').trim().slice(0, 300) || '';
 const captionEdges = /^[\s"'“”‘’「」『』《》〈〉]+|[\s"'“”‘’「」『』《》〈〉]+$/gu;
