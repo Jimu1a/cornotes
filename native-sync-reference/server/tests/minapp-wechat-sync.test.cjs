@@ -68,7 +68,7 @@ function fixture() {
     { Query, TableObject }, () => time, async delay => { retries.push(delay); });
   function event(fields = {}) {
     durableRow = {
-      id: 'fixture-row', message_key: 'fixture-key', msg_type: 'text',
+      id: 'fixture-row', message_key: 'fixture-key', msg_type: fields.MsgType ?? 'text',
       body: JSON.stringify({
         source: 'wechat_official_account', app_id: appId, MsgType: 'text', MsgId: '1234567890123456789',
         FromUserName: sender, Content: '生产验收样例', CreateTime: String(time / 1000), ...fields,
@@ -100,6 +100,28 @@ test('only committed inbox rows are journaled for the account bound when the mes
   assert.deepEqual(journal[0].read_perm, ['user:17']);
   assert.deepEqual(journal[0].write_perm, ['user:17']);
   assert.equal(JSON.parse(journal[0].body).source, 'official');
+});
+
+test('a standard WeChat article share reaches the owner journal as a link card', async () => {
+  const { event, receive, journal } = fixture();
+  const Url = 'https://mp.weixin.qq.com/s/example';
+  assert.deepEqual(await receive(event({ MsgType: 'link', Url, Title: '文章标题', Description: '文章摘要' })), { status: 'saved' });
+  const [record] = journal;
+  const note = JSON.parse(record.body);
+  assert.equal(record.created_by, 17);
+  assert.deepEqual(record.read_perm, ['user:17']);
+  assert.deepEqual(note.originals, [Url]);
+  assert.deepEqual(note.blocks.map(({ kind, url, title, caption }) => ({ kind, url, title, caption })), [
+    { kind: 'link', url: Url, title: '文章标题', caption: '文章摘要' },
+  ]);
+});
+
+test('raw media without a private attachment store stays pending instead of reporting a saved note', async () => {
+  const { event, receive, journal } = fixture();
+  for (const MsgType of ['image', 'video', 'shortvideo']) {
+    assert.deepEqual(await receive(event({ MsgType, MediaId: 'fixture-media' })), { status: 'pending_or_unsupported' });
+  }
+  assert.equal(journal.length, 0);
 });
 
 test('the official inbox retries transient failures and deduplicates a committed write with a lost response', async () => {
