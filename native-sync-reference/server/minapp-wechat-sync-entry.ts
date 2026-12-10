@@ -1,12 +1,22 @@
 import { minappWechatBinding } from './minapp-wechat-binding';
 import { minappBindingStore, type BindingCloudSdk } from './minapp-wechat-binding-store';
 import { minappWechatJournal, type JournalCloudSdk } from './minapp-wechat-journal';
+import { minappWechatMediaStore, type PrivateMediaCloudSdk } from './minapp-wechat-media-store';
 import { minappWechatNote } from './minapp-wechat-note';
+import { wechatImageUrl } from './media-format';
+import type { Attachment, MediaKind } from './types';
 
 type InboxRow = { id?: string; message_key?: string; msg_type?: string; body?: string };
 type InboxCloudSdk = { TableObject: new (table: number) => { get(id: string): Promise<{ data: InboxRow }> } };
-declare const BaaS: BindingCloudSdk & JournalCloudSdk & InboxCloudSdk;
-type SyncConfig = { appId: string; identityPepper: string; inboxTable: number; journalTable: number };
+declare const BaaS: BindingCloudSdk & JournalCloudSdk & InboxCloudSdk & PrivateMediaCloudSdk;
+type SyncConfig = {
+  appId: string; identityPepper: string; inboxTable: number; journalTable: number;
+  media?: {
+    table: string | number;
+    // Transport is configured only when the official account can download media.
+    download(input: { kind: MediaKind; mediaId: string; imageUrl?: string }): Promise<Attachment>;
+  };
+};
 type InboxTrigger = {
   eventType?: string;
   data?: InboxRow & { subject?: string; event?: string; schema_id?: number; after?: InboxRow };
@@ -32,6 +42,7 @@ export function createInboxSync(config: SyncConfig, sdk = BaaS, now = Date.now, 
     store: minappBindingStore(sdk, 'cornotes_wechat_bindings'),
   });
   const write = minappWechatJournal(sdk, config.journalTable);
+  const media = config.media && { download: config.media.download, store: minappWechatMediaStore(sdk, config.media.table) };
   const inboxSdk: InboxCloudSdk = sdk;
 
   async function route(id: string) {
@@ -51,10 +62,27 @@ export function createInboxSync(config: SyncConfig, sdk = BaaS, now = Date.now, 
       data: { subject: 'WeChatMessage', payload: { ...body, _AppId: config.appId } },
     };
     const entry = minappWechatNote(message, { ...wxSource, now: now() });
-    if (!entry) return { status: 'pending_or_unsupported' };
+    const mediaKind = body.MsgType === 'image' ? 'image' :
+      body.MsgType === 'video' || body.MsgType === 'shortvideo' ? 'video' : undefined;
+    if (!entry && (!media || !mediaKind)) return { status: 'pending_or_unsupported' };
     const owner = await binding.resolveOwner(message);
     if (!owner) return { status: 'awaiting_binding_or_history_confirmation' };
-    return { status: await write(entry, owner) };
+    if (entry) return { status: await write(entry, owner) };
+
+    if (!media || !mediaKind || !/^[a-f0-9]{64}$/.test(row.message_key) ||
+        typeof body.MediaId !== 'string' || !/^[A-Za-z0-9_=-]{1,1024}$/.test(body.MediaId)) {
+      return { status: 'pending_or_unsupported' };
+    }
+    const mediaId = `oa-${row.message_key}-media`;
+    const stored = await media.store.get(mediaId, owner);
+    if (!stored) {
+      const input: { kind: MediaKind; mediaId: string; imageUrl?: string } = { kind: mediaKind, mediaId: body.MediaId };
+      if (mediaKind === 'image') input.imageUrl = wechatImageUrl(body.PicUrl);
+      const file = await media.download(input);
+      if (!file.mime.startsWith(mediaKind + '/')) throw new Error('Private attachment category does not match the WeChat message');
+      await media.store.put(mediaId, owner, file);
+    }
+    return { status: 'media_archived' };
   }
 
   return async (event: InboxTrigger) => {
