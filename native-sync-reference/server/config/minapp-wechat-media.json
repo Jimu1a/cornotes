@@ -1,0 +1,13 @@
+{
+  "name": "cornotes_wechat_media",
+  "description": "珊瑚记公众号媒体分片。仅服务端写入，逐行授予确权账号读取权限。",
+  "write_perm": [],
+  "row_read_perm": [],
+  "row_write_perm": [],
+  "schema": {
+    "fields": [
+      { "name": "part_key", "type": "string", "constraints": { "required": true } },
+      { "name": "payload", "type": "string", "constraints": { "required": true } }
+    ]
+  }
+}
