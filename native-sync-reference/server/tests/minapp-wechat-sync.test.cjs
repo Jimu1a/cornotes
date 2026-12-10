@@ -3,12 +3,13 @@ const assert = require('node:assert/strict');
 const { createHmac } = require('node:crypto');
 const { createInboxSync } = require('../../.ingest-dist/server/minapp-wechat-sync-entry.js');
 
-function fixture() {
+function fixture(media) {
   const appId = 'fixture-official';
   const identityPepper = 'fixture-only-not-a-production-secret';
   const sender = 'fixture-sender';
   const time = 1700000010000;
   const journal = [];
+  const attachments = new Map();
   const retries = [];
   let durableRow;
   let readFailures = [];
@@ -28,6 +29,7 @@ function fixture() {
       assert.equal(operator, '=');
       this.filters.push([field, value]);
     }
+    in(field, values) { assert.equal(field, 'part_key'); this.keys = values; }
   }
   class TableObject {
     constructor(name) { this.name = name; }
@@ -40,6 +42,7 @@ function fixture() {
     limit() { return this; }
     setQuery(query) { this.query = query; return this; }
     async find() {
+      if (this.name === 100) return { data: { objects: this.query.keys.map(key => attachments.get(key)).filter(Boolean) } };
       if (this.name === 99 && journalReadFailure) {
         const error = journalReadFailure;
         journalReadFailure = undefined;
@@ -47,6 +50,12 @@ function fixture() {
       }
       const rows = this.name === 'cornotes_wechat_bindings' ? [binding] : journal;
       return { data: { objects: rows.filter(row => this.query.filters.every(([k, v]) => row[k] === v)) } };
+    }
+    async createMany(batch, options) {
+      assert.equal(this.name, 100);
+      assert.deepEqual(options, { enableTrigger: false });
+      for (const row of batch) attachments.set(row.part_key, row);
+      return { data: { succeed: batch.length } };
     }
     create() {
       assert.equal(this.name, 99);
@@ -64,11 +73,11 @@ function fixture() {
       };
     }
   }
-  const receive = createInboxSync({ appId, identityPepper, inboxTable: 42, journalTable: 99 },
+  const receive = createInboxSync({ appId, identityPepper, inboxTable: 42, journalTable: 99, media },
     { Query, TableObject }, () => time, async delay => { retries.push(delay); });
   function event(fields = {}) {
     durableRow = {
-      id: 'fixture-row', message_key: 'fixture-key', msg_type: fields.MsgType ?? 'text',
+      id: 'fixture-row', message_key: 'a'.repeat(64), msg_type: fields.MsgType ?? 'text',
       body: JSON.stringify({
         source: 'wechat_official_account', app_id: appId, MsgType: 'text', MsgId: '1234567890123456789',
         FromUserName: sender, Content: '生产验收样例', CreateTime: String(time / 1000), ...fields,
@@ -78,7 +87,7 @@ function fixture() {
       subject: 'FlexSchema', event: 'on_create', schema_id: 42, after: { id: durableRow.id },
     } };
   }
-  return { event, receive, journal, retries, time, setReadFailures: errors => { readFailures = errors; },
+  return { event, receive, journal, attachments, retries, time, setReadFailures: errors => { readFailures = errors; },
     loseNextWriteAcknowledgement: () => { failAfterCommit = true; } };
 }
 
@@ -122,6 +131,25 @@ test('raw media without a private attachment store stays pending instead of repo
     assert.deepEqual(await receive(event({ MsgType, MediaId: 'fixture-media' })), { status: 'pending_or_unsupported' });
   }
   assert.equal(journal.length, 0);
+});
+
+test('the configured private media archive runs only for post-binding messages and reuses a complete attachment', async () => {
+  let downloads = 0;
+  const media = { table: 100, async download(input) {
+    downloads++;
+    assert.deepEqual(input, { kind: 'image', mediaId: 'fixture-media', imageUrl: 'https://mmbiz.qpic.cn/fixture' });
+    return { bytes: Buffer.from('ffd8ffe0123456', 'hex'), mime: 'image/jpeg' };
+  } };
+  const { event, receive, attachments, journal, time } = fixture(media);
+  const image = { MsgType: 'image', MediaId: 'fixture-media', PicUrl: 'https://mmbiz.qpic.cn/fixture' };
+  assert.deepEqual(await receive(event({ ...image, CreateTime: String(time / 1000 - 20) })),
+    { status: 'awaiting_binding_or_history_confirmation' });
+  assert.equal(attachments.size, 0);
+  assert.deepEqual(await receive(event(image)), { status: 'media_archived' });
+  assert.deepEqual(await receive(event(image)), { status: 'media_archived' });
+  assert.equal(downloads, 1);
+  assert.equal(attachments.size, 2);
+  assert.equal(journal.length, 0); // A durable attachment alone is not a visible note yet.
 });
 
 test('the official inbox retries transient failures and deduplicates a committed write with a lost response', async () => {
