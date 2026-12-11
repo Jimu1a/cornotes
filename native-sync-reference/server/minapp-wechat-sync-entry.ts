@@ -71,13 +71,21 @@ export function createInboxSync(config: SyncConfig, sdk = BaaS, now = Date.now, 
     if (!owner) return { status: 'awaiting_binding_or_history_confirmation' };
     if (entry) return { status: await write(entry, owner) };
 
-    if (!media || !mediaKind || typeof body.FromUserName !== 'string' || typeof body.MsgId !== 'string' ||
+    if (!media || !mediaKind ||
+        typeof body.FromUserName !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/.test(body.FromUserName) ||
+        typeof body.MsgId !== 'string' || !/^\d{1,24}$/.test(body.MsgId) ||
         typeof body.MediaId !== 'string' || !/^[A-Za-z0-9_=-]{1,1024}$/.test(body.MediaId)) {
       return { status: 'pending_or_unsupported' };
     }
     const expectedKey = createHash('sha256').update(JSON.stringify([config.appId, body.FromUserName, body.MsgId])).digest('hex');
-    if (row.message_key !== expectedKey) throw new Error('Official attachment inbox key mismatch');
-    const mediaId = `oa-${row.message_key}-media`;
+    // The existing production receiver uses appId:MsgId. Verify that exact
+    // format against the committed private row and keep the attachment and
+    // note IDs independent of how the receiver stores its deduplication key.
+    const legacyKey = config.appId + ':' + body.MsgId;
+    if (row.message_key !== expectedKey && row.message_key !== legacyKey) {
+      throw new Error('Official attachment inbox key mismatch');
+    }
+    const mediaId = `oa-${expectedKey}-media`;
     const mediaEntry = minappWechatNote(message, { ...wxSource, now: now(), attachmentId: mediaId });
     if (!mediaEntry) return { status: 'pending_or_unsupported' };
     const stored = await media.store.get(mediaId, owner);

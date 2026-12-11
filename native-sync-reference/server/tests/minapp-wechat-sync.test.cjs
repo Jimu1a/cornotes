@@ -76,13 +76,15 @@ function fixture(media) {
   }
   const receive = createInboxSync({ appId, identityPepper, inboxTable: 42, journalTable: 99, media },
     { Query, TableObject }, () => time, async delay => { retries.push(delay); });
-  function event(fields = {}) {
+  function event(fields = {}, inboxKeyFormat = 'digest') {
     const body = {
         source: 'wechat_official_account', app_id: appId, MsgType: 'text', MsgId: '1234567890123456789',
         FromUserName: sender, Content: '生产验收样例', CreateTime: String(time / 1000), ...fields,
     };
+    const digest = createHash('sha256').update(JSON.stringify([appId, body.FromUserName, body.MsgId])).digest('hex');
     durableRow = {
-      id: 'fixture-row', message_key: createHash('sha256').update(JSON.stringify([appId, body.FromUserName, body.MsgId])).digest('hex'),
+      id: 'fixture-row', message_key: inboxKeyFormat === 'production' ? appId + ':' + body.MsgId :
+        inboxKeyFormat === 'mismatch' ? appId + ':123' : digest,
       msg_type: body.MsgType, body: JSON.stringify(body),
     };
     return { eventType: 'flex_schema', data: {
@@ -175,6 +177,25 @@ test('unsupported image downloads never produce a record and unbinding during a 
   assert.deepEqual(await unbound.receive(unbound.event(image)), { status: 'awaiting_binding_or_history_confirmation' });
   assert.equal(unbound.journal.length, 0);
   assert.equal(unbound.attachments.size, 0);
+});
+
+test('a production receiver key resolves to the same private attachment and journal ID as a digest key', async () => {
+  let downloads = 0;
+  const { event, receive, attachments, journal } = fixture({ table: 100, async download() {
+    downloads++;
+    return { bytes: Buffer.from('ffd8ffe0123456', 'hex'), mime: 'image/jpeg' };
+  } });
+  const image = { MsgType: 'image', MediaId: 'fixture-media', PicUrl: 'http://mmbiz.qpic.cn/fixture' };
+  await assert.rejects(receive(event(image, 'mismatch')), /inbox key mismatch/);
+  assert.equal(downloads, 0);
+  assert.deepEqual(await receive(event(image, 'production')), { status: 'saved' });
+  assert.deepEqual(await receive(event(image)), { status: 'duplicate' });
+  const note = JSON.parse(journal[0].body);
+  assert.match(note.id, /^oa-[a-f0-9]{64}$/);
+  assert.equal(note.blocks[0].attachmentId, note.id + '-media');
+  assert.equal(journal.length, 1);
+  assert.equal(attachments.size, 2);
+  assert.equal(downloads, 1);
 });
 
 test('the official inbox retries transient failures and deduplicates a committed write with a lost response', async () => {
