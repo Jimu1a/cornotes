@@ -22,7 +22,7 @@ function coordinate(raw: unknown, limit: number): number | undefined {
 
 export function minappWechatNote(
   event: unknown,
-  config: { appId: string; triggerEventType: string; now?: number },
+  config: { appId: string; triggerEventType: string; now?: number; attachmentId?: string },
 ): JournalNote | null {
   const message = minappWechatMessage(event, config.triggerEventType, config.appId);
   const msgId = message.MsgId;
@@ -40,6 +40,15 @@ export function minappWechatNote(
   let title = '', original = '';
   let blocks: Block[];
   switch (message.MsgType) {
+    case 'image':
+    case 'video':
+    case 'shortvideo': {
+      if (config.attachmentId !== id + '-media') return null;
+      const kind = message.MsgType === 'image' ? 'image' : 'video';
+      title = kind === 'image' ? '公众号图片' : '公众号视频';
+      blocks = [block(kind, { attachmentId: config.attachmentId, title })];
+      break;
+    }
     case 'text': {
       original = trimmed(message.Content, 48 * 1024);
       if (!original || /^绑定[ \t]+[A-Za-z0-9_-]{16}$/.test(original)) return null;
@@ -77,8 +86,8 @@ export function minappWechatNote(
   }
   if (!blocks.length) return null;
   const note: Note = {
-    id, title: title || newTitle(original), originals: [original],
-    blocks: blocks.map((item, index) => ({ ...item, id: 'oa-block-' + (index + 1) })),
+    id, title: title || newTitle(original), originals: original ? [original] : [],
+    blocks: blocks.map((item, index) => ({ ...item, id: (item.attachmentId ? id + '-block-' : 'oa-block-') + (index + 1) })),
     source: 'official', createdAt, updatedAt: createdAt,
   };
   return { operation_id: id, entity_id: id, kind: 'note', action: 'put', body: JSON.stringify(note) };

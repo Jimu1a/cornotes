@@ -1,11 +1,14 @@
 import type { BaasChange } from './baas-outbox';
-import { clone, uid, withDefaultGroups, type Notebook, type Note, type Group, type Membership } from './model';
+import { clone, officialAttachmentId, uid, withDefaultGroups, type Notebook, type Note, type Group, type Membership } from './model';
 
 const memberKey = (m:Membership) => JSON.stringify([m.groupId,m.noteId,m.blockId||'']);
 const journalOfficialId = /^oa-[a-f0-9]{64}$/;
 const eligibleNote = (n:Note) => (n.source==='mini' ||
   (n.source==='official' && journalOfficialId.test(n.id))) && n.blocks.every(b =>
-  [b.src,b.cover].every(v=>!v || /^https?:\/\//i.test(v)&&!/ifanrusercontent\.com|cloud\.minapp\.com/i.test(v)));
+  [b.src,b.cover].every(v=>!v || /^https?:\/\//i.test(v)&&!/ifanrusercontent\.com|cloud\.minapp\.com/i.test(v)) &&
+  (b.attachmentId === undefined || (n.source === 'official' && typeof b.attachmentId === 'string' &&
+    officialAttachmentId.test(b.attachmentId) && b.attachmentId === n.id + '-media' &&
+    (b.kind === 'image' || b.kind === 'video') && !b.src && !b.cover)));
 function diff<T>(previous:T[],next:T[],kind:BaasChange['kind'],id:(item:T)=>string):BaasChange[] {
   const before=new Map(previous.map(item=>[id(item),item]));
   const current=new Map(next.map(item=>[id(item),item]));

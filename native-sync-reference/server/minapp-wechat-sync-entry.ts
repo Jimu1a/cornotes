@@ -3,12 +3,14 @@ import { minappBindingStore, type BindingCloudSdk } from './minapp-wechat-bindin
 import { minappWechatJournal, type JournalCloudSdk } from './minapp-wechat-journal';
 import { minappWechatMediaStore, type PrivateMediaCloudSdk } from './minapp-wechat-media-store';
 import { minappWechatNote } from './minapp-wechat-note';
-import { wechatImageUrl } from './media-format';
+import { minappWechatImage, officialImageUrl, OfficialImageUnavailable } from './minapp-wechat-image';
+import { createHash } from 'node:crypto';
 import type { Attachment, MediaKind } from './types';
 
 type InboxRow = { id?: string; message_key?: string; msg_type?: string; body?: string };
 type InboxCloudSdk = { TableObject: new (table: number) => { get(id: string): Promise<{ data: InboxRow }> } };
-declare const BaaS: BindingCloudSdk & JournalCloudSdk & InboxCloudSdk & PrivateMediaCloudSdk;
+declare const BaaS: BindingCloudSdk & JournalCloudSdk & InboxCloudSdk & PrivateMediaCloudSdk &
+  { request: Parameters<typeof minappWechatImage>[0] };
 type SyncConfig = {
   appId: string; identityPepper: string; inboxTable: number; journalTable: number;
   media?: {
@@ -69,20 +71,31 @@ export function createInboxSync(config: SyncConfig, sdk = BaaS, now = Date.now, 
     if (!owner) return { status: 'awaiting_binding_or_history_confirmation' };
     if (entry) return { status: await write(entry, owner) };
 
-    if (!media || !mediaKind || !/^[a-f0-9]{64}$/.test(row.message_key) ||
+    if (!media || !mediaKind || typeof body.FromUserName !== 'string' || typeof body.MsgId !== 'string' ||
         typeof body.MediaId !== 'string' || !/^[A-Za-z0-9_=-]{1,1024}$/.test(body.MediaId)) {
       return { status: 'pending_or_unsupported' };
     }
+    const expectedKey = createHash('sha256').update(JSON.stringify([config.appId, body.FromUserName, body.MsgId])).digest('hex');
+    if (row.message_key !== expectedKey) throw new Error('Official attachment inbox key mismatch');
     const mediaId = `oa-${row.message_key}-media`;
+    const mediaEntry = minappWechatNote(message, { ...wxSource, now: now(), attachmentId: mediaId });
+    if (!mediaEntry) return { status: 'pending_or_unsupported' };
     const stored = await media.store.get(mediaId, owner);
     if (!stored) {
       const input: { kind: MediaKind; mediaId: string; imageUrl?: string } = { kind: mediaKind, mediaId: body.MediaId };
-      if (mediaKind === 'image') input.imageUrl = wechatImageUrl(body.PicUrl);
-      const file = await media.download(input);
+      if (mediaKind === 'image') input.imageUrl = officialImageUrl(body.PicUrl);
+      let file: Attachment;
+      try { file = await media.download(input); }
+      catch (error) {
+        if (error instanceof OfficialImageUnavailable) return { status: 'media_unavailable' };
+        throw error;
+      }
       if (!file.mime.startsWith(mediaKind + '/')) throw new Error('Private attachment category does not match the WeChat message');
+      if (await binding.resolveOwner(message) !== owner) return { status: 'awaiting_binding_or_history_confirmation' };
       await media.store.put(mediaId, owner, file);
     }
-    return { status: 'media_archived' };
+    if (await binding.resolveOwner(message) !== owner) return { status: 'awaiting_binding_or_history_confirmation' };
+    return { status: await write(mediaEntry, owner) };
   }
 
   return async (event: InboxTrigger) => {
@@ -105,6 +118,14 @@ export function createInboxSync(config: SyncConfig, sdk = BaaS, now = Date.now, 
     }
     return route(id);
   };
+}
+
+export function createImageInboxSync(config: Omit<SyncConfig, 'media'> & { mediaTable: number }, sdk = BaaS) {
+  const image = minappWechatImage(sdk.request);
+  return createInboxSync({ ...config, media: { table: config.mediaTable, download(input) {
+    if (input.kind !== 'image') throw new OfficialImageUnavailable('Only WeChat CDN images are configured');
+    return image(input.imageUrl);
+  } } }, sdk);
 }
 
 export async function main(_event: InboxTrigger) {

@@ -12,7 +12,7 @@ export interface BaasSdk {
     logout(): Promise<unknown>;
   };
 }
-export type BaasTestConfig = { clientId: string; environmentId: string; authOnly?: boolean; verifySync?: boolean; tableId?: number; syncCandidate?: boolean; officialBindingFunction?: string; legacyTableId?: number };
+export type BaasTestConfig = { clientId: string; environmentId: string; authOnly?: boolean; verifySync?: boolean; tableId?: number; syncCandidate?: boolean; officialBindingFunction?: string; legacyTableId?: number; officialMediaTableId?: number };
 export type BaasSession = Readonly<{ accountId: number; scope: string }>;
 type Key = { read(key: string): unknown; write(key: string, value: unknown): void };
 

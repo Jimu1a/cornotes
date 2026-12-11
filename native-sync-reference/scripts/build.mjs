@@ -47,6 +47,11 @@ try {
       if(officialBindingFunction&&(!syncCandidate||!/^[a-z][a-z0-9_]{2,63}$/.test(officialBindingFunction))) {
         throw Error('公众号绑定只允许在知晓云同步候选包中启用');
       }
+      const rawMediaTableId = process.env.CORNOTES_BAAS_OFFICIAL_MEDIA_TABLE_ID;
+      const officialMediaTableId = rawMediaTableId ? Number(rawMediaTableId) : undefined;
+      if (officialMediaTableId !== undefined && (!syncCandidate || !/^\d+$/.test(rawMediaTableId) ||
+          !Number.isSafeInteger(officialMediaTableId) || officialMediaTableId < 1 ||
+          [tableId, legacyTableId].includes(officialMediaTableId))) throw Error('公众号附件需要独立的知晓云表 ID');
       const archive='sdk-wechat.3.23.6.zip';
       if(createHash('sha256').update(readFileSync(archive)).digest('hex')!=='b78b47bba1d39e12e700d3176e043433f1f37c524f322a24871d16bfb7da16c9') throw Error('SDK 压缩包与用户提供的版本不一致');
       const member=spawnSync('unzip',['-p',archive,'sdk-wechat.3.23.6.js']);
@@ -61,7 +66,7 @@ try {
         member.stdout,
       ]));
       writeFileSync(join(staging,'core/baas-config.js'),`"use strict";
-exports.testBaasBinding=()=>({sdk:require("../vendor/sdk-wechat.3.23.6.js"),config:${JSON.stringify({clientId,environmentId,authOnly,verifySync,tableId,syncCandidate,officialBindingFunction,legacyTableId})}});
+exports.testBaasBinding=()=>({sdk:require("../vendor/sdk-wechat.3.23.6.js"),config:${JSON.stringify({clientId,environmentId,authOnly,verifySync,tableId,syncCandidate,officialBindingFunction,legacyTableId,officialMediaTableId})}});
 `);
       if(production){
         const cfg=JSON.parse(readFileSync('project.config.json','utf8'));

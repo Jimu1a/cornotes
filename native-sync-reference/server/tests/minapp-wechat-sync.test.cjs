@@ -1,7 +1,8 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { createHmac } = require('node:crypto');
+const { createHmac, createHash } = require('node:crypto');
 const { createInboxSync } = require('../../.ingest-dist/server/minapp-wechat-sync-entry.js');
+const { OfficialImageUnavailable } = require('../../.ingest-dist/server/minapp-wechat-image.js');
 
 function fixture(media) {
   const appId = 'fixture-official';
@@ -76,18 +77,19 @@ function fixture(media) {
   const receive = createInboxSync({ appId, identityPepper, inboxTable: 42, journalTable: 99, media },
     { Query, TableObject }, () => time, async delay => { retries.push(delay); });
   function event(fields = {}) {
-    durableRow = {
-      id: 'fixture-row', message_key: 'a'.repeat(64), msg_type: fields.MsgType ?? 'text',
-      body: JSON.stringify({
+    const body = {
         source: 'wechat_official_account', app_id: appId, MsgType: 'text', MsgId: '1234567890123456789',
         FromUserName: sender, Content: '生产验收样例', CreateTime: String(time / 1000), ...fields,
-      }),
+    };
+    durableRow = {
+      id: 'fixture-row', message_key: createHash('sha256').update(JSON.stringify([appId, body.FromUserName, body.MsgId])).digest('hex'),
+      msg_type: body.MsgType, body: JSON.stringify(body),
     };
     return { eventType: 'flex_schema', data: {
       subject: 'FlexSchema', event: 'on_create', schema_id: 42, after: { id: durableRow.id },
     } };
   }
-  return { event, receive, journal, attachments, retries, time, setReadFailures: errors => { readFailures = errors; },
+  return { event, receive, journal, attachments, retries, time, binding, setReadFailures: errors => { readFailures = errors; },
     loseNextWriteAcknowledgement: () => { failAfterCommit = true; } };
 }
 
@@ -145,11 +147,34 @@ test('the configured private media archive runs only for post-binding messages a
   assert.deepEqual(await receive(event({ ...image, CreateTime: String(time / 1000 - 20) })),
     { status: 'awaiting_binding_or_history_confirmation' });
   assert.equal(attachments.size, 0);
-  assert.deepEqual(await receive(event(image)), { status: 'media_archived' });
-  assert.deepEqual(await receive(event(image)), { status: 'media_archived' });
+  assert.deepEqual(await receive(event(image)), { status: 'saved' });
+  assert.deepEqual(await receive(event(image)), { status: 'duplicate' });
   assert.equal(downloads, 1);
   assert.equal(attachments.size, 2);
-  assert.equal(journal.length, 0); // A durable attachment alone is not a visible note yet.
+  assert.equal(journal.length, 1);
+  const { id, originals, blocks } = JSON.parse(journal[0].body);
+  assert.deepEqual(originals, []);
+  assert.equal(blocks[0].attachmentId, id + '-media');
+  assert.equal(blocks[0].kind, 'image');
+  assert.equal(blocks[0].src, '');
+  assert.doesNotMatch(journal[0].body, /mmbiz|fixture-media/);
+  assert.deepEqual(journal[0].read_perm, ['user:17']);
+  assert.deepEqual(attachments.get(blocks[0].attachmentId + '-manifest').write_perm, []);
+});
+
+test('unsupported image downloads never produce a record and unbinding during a download prevents filing', async () => {
+  const image = { MsgType: 'image', MediaId: 'fixture-media', PicUrl: 'https://mmbiz.qpic.cn/fixture' };
+  const unavailable = fixture({ table: 100, async download() { throw new OfficialImageUnavailable('not available'); } });
+  assert.deepEqual(await unavailable.receive(unavailable.event(image)), { status: 'media_unavailable' });
+  assert.equal(unavailable.journal.length, 0);
+  assert.equal(unavailable.attachments.size, 0);
+  const unbound = fixture({ table: 100, async download() {
+    unbound.binding.binding_status = 'unbound';
+    return { bytes: Buffer.from('ffd8ffe0123456', 'hex'), mime: 'image/jpeg' };
+  } });
+  assert.deepEqual(await unbound.receive(unbound.event(image)), { status: 'awaiting_binding_or_history_confirmation' });
+  assert.equal(unbound.journal.length, 0);
+  assert.equal(unbound.attachments.size, 0);
 });
 
 test('the official inbox retries transient failures and deduplicates a committed write with a lost response', async () => {

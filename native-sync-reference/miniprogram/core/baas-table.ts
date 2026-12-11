@@ -1,7 +1,7 @@
 import type { BaasChange, BaasChangeTransport } from './baas-outbox';
 
-type Row = { created_by?: number|string; operation_id?: string; entity_id?: string; kind?: string; action?: string; body?: string; read_perm?:string[]; write_perm?:string[] };
-type Query = { compare(field: string, operator: '=', value: string | number): void };
+type Row = { created_by?: number|string; operation_id?: string; entity_id?: string; kind?: string; action?: string; body?: string; read_perm?:string[]; write_perm?:string[]; part_key?: string; payload?: string };
+type Query = { compare(field: string, operator: '=', value: string | number): void; in?(field: string, values: string[]): void };
 type RecordWriter = { set(fields: Record<string,string>): RecordWriter; save(): Promise<{data:Row}> };
 type Table = {
   setQuery(query:Query):Table;

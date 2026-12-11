@@ -5,7 +5,7 @@ import ts from 'typescript';
 const sync = process.argv.includes('--inbox-sync');
 const entry = sync ? 'minapp-wechat-sync-entry' : 'minapp-wechat-binding-entry';
 const server = [entry, 'minapp-wechat-binding', 'minapp-wechat-binding-store', 'minapp-wechat-event'];
-if (sync) server.push('minapp-wechat-note', 'minapp-wechat-journal', 'media-format', 'minapp-wechat-media-store');
+if (sync) server.push('minapp-wechat-note', 'minapp-wechat-journal', 'media-format', 'minapp-wechat-media-store', 'minapp-wechat-image');
 const files = server.map(name => ['./' + name, '../server/' + name + '.ts']);
 if (sync) files.push(['../miniprogram/core/model', '../miniprogram/core/model.ts']);
 const modules = files.map(([name, path]) => {

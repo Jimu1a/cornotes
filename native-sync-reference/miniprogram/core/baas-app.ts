@@ -1,6 +1,7 @@
 import { testBaasBinding } from './baas-config';
 import { baasSession, type BaasSessionManager } from './baas-session';
 import { baasTable } from './baas-table';
+import { baasMedia, miniFileCache } from './baas-media';
 import { baasOutbox } from './baas-outbox';
 import { block, empty, uid, type Notebook } from './model';
 import type { BaasChange } from './baas-outbox';
@@ -11,6 +12,7 @@ function connect(manager: BaasSessionManager, binding: NonNullable<ReturnType<ty
   const queue=baasOutbox<Notebook>({read:key=>wx.getStorageSync(key),write:(key,value)=>wx.setStorageSync(key,value)},manager,()=>empty);
   const tableRef=binding.config.tableId??'cornotes_sync_ops';
   const transport=baasTable(binding.sdk,tableRef,true);
+  const media = binding.config.officialMediaTableId ? baasMedia(binding.sdk, binding.config.officialMediaTableId, manager, miniFileCache()) : null;
   const legacyRef = binding.config.legacyTableId;
   if (legacyRef === tableRef) throw Error('旧同步表不能和当前同步表相同');
   const legacy = legacyRef === undefined ? null : baasTable(binding.sdk, legacyRef, true);
@@ -53,7 +55,7 @@ function connect(manager: BaasSessionManager, binding: NonNullable<ReturnType<ty
     if(!replayNotebook(empty,history,[]).notes.some(n=>n.id===candidate.entityId&&n.title==='珊瑚记文字同步验证'))throw Error('未从知晓云恢复测试记录');
     wx.showModal({title:'知晓云同步校验通过',content:'已确认测试文字保存在知晓云、从空笔记本恢复，并核对该记录仅允许创建者读写。',showCancel:false});
   }
-  return { manager, queue, ready, officialBinding,
+  return { manager, queue, ready, officialBinding, media,
     verifySync,
     commit(session:BaasSession, notebook:Notebook) {
       queue.commit(session,notebook,binding.config.authOnly?[]:notebookChanges(queue.load(session),notebook));
