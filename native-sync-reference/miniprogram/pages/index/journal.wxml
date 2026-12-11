@@ -1,0 +1,50 @@
+<import src="./feed.wxml"/>
+<template name="journal-rows">
+  <view wx:for="{{journal.months}}" wx:for-item="month" wx:for-index="monthIndex" wx:key="id" class="journal-month">
+    <view wx:if="{{monthIndex > 0}}" class="journal-month-label"><text>{{month.label}}</text><text wx:if="{{month.year}}">{{month.year}}</text></view>
+    <view wx:for="{{month.days}}" wx:for-item="day" wx:key="id" class="journal-day">
+      <view wx:for="{{day.rows}}" wx:for-item="row" wx:for-index="rowIndex" wx:key="id" id="feed-{{row.index}}"
+        class="journal-row {{row.index === 0 && landed ? 'arrival' : ''}}" data-note="{{row.id}}"
+        bindtap="tapNote" bindlongpress="noteMenu" role="button" aria-label="{{row.ariaTitle}}">
+        <view class="journal-date">
+          <block wx:if="{{rowIndex === 0}}">
+            <text wx:if="{{day.label}}" class="journal-relative">{{day.label}}</text>
+            <block wx:else><text class="journal-number">{{day.day}}</text><text class="journal-month-short">{{day.month}}</text></block>
+          </block>
+        </view>
+        <view class="journal-content">
+          <view wx:if="{{row.title || row.body.length}}" class="journal-copy">
+            <view wx:if="{{row.title}}" class="journal-title">{{row.title}}</view>
+            <view wx:for="{{row.body}}" wx:for-item="textBlock" wx:key="id" class="journal-body"
+              data-note="{{row.id}}" data-block="{{textBlock.id}}" catchlongpress="itemMenu">{{textBlock.text}}</view>
+          </view>
+          <view wx:if="{{row.photoCount}}" class="journal-photos {{row.portrait ? 'journal-portrait' : ''}}">
+            <view wx:for="{{row.photoColumns}}" wx:for-item="column" wx:key="id" class="journal-photo-column">
+              <view wx:for="{{column.photos}}" wx:for-item="photo" wx:key="id" class="journal-photo"
+                data-note="{{row.id}}" data-block="{{photo.id}}" catchtap="tapBlock" catchlongpress="itemMenu"
+                role="button" aria-label="{{photo.caption || row.ariaTitle}}">
+                <image wx:if="{{photo.src}}" src="{{photo.src}}" mode="widthFix" lazy-load="{{true}}" aria-hidden="true"/>
+                <text wx:else class="journal-placeholder">查看图片</text>
+              </view>
+            </view>
+          </view>
+          <view wx:for="{{row.videos}}" wx:for-item="movie" wx:key="id" data-note="{{row.id}}" data-block="{{movie.id}}"
+            class="journal-attachment" catchtap="tapBlock" catchlongpress="itemMenu" role="button" aria-label="{{movie.title || '播放视频'}}">
+            <view class="journal-video" style="aspect-ratio:{{movie.ratio}};max-width:{{movie.ratio * 295}}px">
+              <image wx:if="{{movie.cover}}" src="{{movie.cover}}" class="cover-image" mode="aspectFit" lazy-load="{{true}}" aria-hidden="true"/>
+              <view class="play"><template is="icon" data="{{name:'play',tone:'ink'}}"/></view>
+            </view>
+            <view wx:if="{{movie.title}}" class="journal-attachment-title">{{movie.title}}</view>
+            <view wx:if="{{movie.caption}}">{{movie.caption}}</view>
+          </view>
+          <view wx:for="{{row.links}}" wx:for-item="link" wx:key="id" data-note="{{row.id}}" data-block="{{link.id}}"
+            class="journal-link" catchtap="tapBlock" catchlongpress="itemMenu" role="button" aria-label="{{link.title}}">
+            <view class="journal-attachment-title">{{link.title}} ↗</view>
+            <view wx:if="{{link.caption}}">{{link.caption}}</view><view wx:if="{{link.host}}">{{link.host}}</view>
+          </view>
+          <view class="journal-meta"><text class="journal-kind">{{row.kind}}</text><text>{{row.time}}</text></view>
+        </view>
+      </view>
+    </view>
+  </view>
+</template>

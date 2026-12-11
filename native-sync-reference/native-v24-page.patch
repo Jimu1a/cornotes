@@ -1,0 +1,283 @@
+--- a/miniprogram/pages/index/index.ts
++++ b/miniprogram/pages/index/index.ts
+@@ -5,6 +5,8 @@
+ import { accounts, localRepository, type Account } from '../../core/local';
+ import { defaultIdentity, identityRepository, oceanPresets, selectOceanIdentity, type Identity } from '../../core/identity';
+ import { colonyGroups, detail, feed, flatKinds, groupIcon, groupIcons, icons } from '../../core/presenter';
++import { journalFeed, journalPageSize } from '../../core/journal';
++import { homeMarineChoice, homeMarineOptions, homeMarineStorage } from '../../core/home-marine';
+ import { gatherMs, flyMs, gatherBranches, flightStyle, type Bounds } from '../../core/motion';
+ import type { ReefRecord } from '../../core/reef-scene';
+ import type { Arrival, ColonyGroup } from '../../core/colony-scene';
+@@ -63,6 +65,7 @@
+   return src;
+ }
+ const initialFeed = feed({ version: 1, notes: [], groups: [], memberships: [] }, 'all', '');
++const emptyJournal = journalFeed({ version: 1, notes: [], groups: [], memberships: [] });
+ const pageRuntime = () => ({
+   notebook: { version: 1, notes: [], groups: [], memberships: [] } as Notebook,
+   storedNotebook: { version: 1, notes: [], groups: [], memberships: [] } as Notebook,
+@@ -71,6 +74,7 @@
+   detailId: '', originalDraft: '', pendingPaths: [] as string[], readClipboard: false, saving: false, motionTick: 0,
+   identityScope: '', identityEditScope: '',
+   baasScope: '', baasDetach: null as (()=>void)|null,
++  journalLimit: journalPageSize,
+   clipboardSeen: new Set<string>(), clipboardTick: 0, clipboardTimer: 0 as ReturnType<typeof setTimeout>,
+   flightTimer: 0 as ReturnType<typeof setTimeout>, launchTimer: 0 as ReturnType<typeof setTimeout>,
+   spinTimer: 0 as ReturnType<typeof setTimeout>, morphTimer: 0 as ReturnType<typeof setTimeout>,
+@@ -80,11 +84,12 @@
+ 
+ Page({
+   data: {
+-    ...initialFeed, tab: 'all', query: '', navAnchor: '', jump: '', top: 46, editorTop: 46, safeExtra: 0,
++    ...initialFeed, journal: emptyJournal, tab: 'all', query: '', navAnchor: '', jump: '', top: 46, editorTop: 46, safeExtra: 0,
+     searchOpen: false, searchFocus: false, filter: 'all', searchFeed: initialFeed, direction: '', directionTick: 0,
+     sheet: '' as Sheet, reduced: false, reducedPreference: false, systemReduced: false, accountName: '', accounts: publicBuild ? [] : accounts, account: 'sample' as Account, failed: false,
+     publicBuild, miniBusy: false, miniConnected: false, officialBound: false, officialCode: '', officialBindingAvailable: true, baasBindingAvailable: false,
+     identity: defaultIdentity(), identityDraft: null as Identity | null, oceanPresets, smartPaste: true, seaMotion: true,
++    homeMarine: homeMarineOptions[0].id, homeFishChoices: homeMarineOptions, homeFishOpen: false,
+     clipboardOffer: null as { raw: string; preview: string; id: string; key: string } | null, aboutOpen:false,
+     editor: draft(0), editing: false, draftPicker: false, smart: '', editorError: '', smartHint: '识别网址时自动生成链接卡片',
+     addKinds: ['text', 'image', 'link', 'video'].map(kind => groupTypes.find(x => x.id === kind)!), busy: false, draftGroupNames: '', draftAutoNames: '',
+@@ -110,6 +115,7 @@
+         safeExtra: Math.max(0, (window.screenHeight || 0) - (window.safeArea?.bottom || window.screenHeight || 0) - 24) });
+     } catch { /* defaults cover older devtools */ }
+     try { this.owner = repo.account(); const reduced = repo.reduced(); this.setData({ reduced, reducedPreference: reduced, smartPaste: repo.smartPaste(), seaMotion:repo.seaMotion() }); } catch { /* load reports errors */ }
++    try { const option = homeMarineChoice(storage.read(homeMarineStorage)); if (option) this.setData({ homeMarine: option.id }); } catch { /* use the default animal */ }
+     this.loadAccount(this.owner);
+     const cloud=currentBaas();
+     if(cloud)this.setData({officialBindingAvailable:!!cloud.officialBinding,baasBindingAvailable:!!cloud.officialBinding});
+@@ -159,6 +165,7 @@
+       const notebook = withDefaultGroups(repo.load(account));
+       if (account !== this.owner) repo.switchTo(account);
+       this.owner = account;
++      this.journalLimit = journalPageSize;
+       this.storedNotebook = notebook;
+       this.notebook = visibleNotebook(notebook,this.miniSession?.userId||'');
+       this.refreshIdentity();
+@@ -185,8 +192,9 @@
+     const previewNotebook = { ...this.notebook, notes: this.notebook.notes.map(note => this.officialMediaPreview(note)) };
+     const next = feed(previewNotebook, nextTab, '');
+     const searchFeed = this.data.searchOpen ? feed(previewNotebook, this.data.filter, nextQuery, true, false) : undefined;
++    const journal = nextTab === 'all' ? journalFeed(previewNotebook, this.journalLimit) : emptyJournal;
+     const groups = colonyGroups(this.notebook);
+-    this.setData({ ...next, tab: nextTab, query: nextQuery,
++    this.setData({ ...next, journal, tab: nextTab, query: nextQuery,
+       colonyGroups: groups, colonyCount: groups.reduce((sum,g)=>sum+g.items.length,0), colonyFeedCount:nextTab==='all'?this.notebook.notes.length:groups.find(g=>g.id===nextTab)?.items.length||0,
+       colonyTabs: next.tabs,
+       total: this.notebook.notes.length, groupTotal: groups.length, customGroupTotal:this.notebook.groups.filter(g=>!isDefaultGroup(g.id)).length,
+@@ -197,7 +205,11 @@
+     if (prefetch) {
+       const cloud = currentBaas(), session = cloud?.manager.current(), media = cloud?.media;
+       if (session && media && this.baasScope === session.scope) {
+-        const nextImages = (searchFeed || next).items
++        const visibleItems = !searchFeed && nextTab === 'all'
++          ? journal.months.flatMap(month => month.days.flatMap(day => day.rows.flatMap(row =>
++            row.photoColumns.flatMap(column => column.photos.map(photo => ({ ...photo, noteId: row.id }))))))
++          : (searchFeed || next).items;
++        const nextImages = visibleItems
+           .filter(item => item.kind === 'image' && !item.src && item.attachmentId === item.noteId + '-media')
+           .slice(0, 4);
+         if (nextImages.length) void Promise.all(nextImages.map(item =>
+@@ -208,6 +220,11 @@
+         });
+       }
+     }
++  },
++  extendJournal() {
++    if (this.data.tab !== 'all' || this.data.searchOpen || this.data.sheet || !this.data.journal.more) return;
++    this.journalLimit += journalPageSize;
++    this.refresh(undefined, undefined, undefined);
+   },
+   goTop() { this.setData({ jump: 'feed-top' }, () => this.setData({ jump: '' })); },
+   revealTab(id: string) {
+@@ -252,6 +269,21 @@
+   openColonyRecord(e: WechatMiniprogram.CustomEvent<{noteId:string;blockId:string}>) {
+     this.showDetail(e.detail.noteId, e.detail.blockId, false);
+   },
++  openHomeFish() {
++    if (this.data.tab === 'all' && !this.data.sheet && !this.data.searchOpen && !this.data.failed) {
++      this.setData({ homeFishOpen: true });
++    }
++  },
++  closeHomeFish() { this.setData({ homeFishOpen: false }); },
++  pickHomeFish(e: EventData) {
++    if (!this.data.homeFishOpen) return;
++    const option = homeMarineChoice(ds(e).id);
++    if (!option) return;
++    if (option.id === this.data.homeMarine) { this.closeHomeFish(); return; }
++    try { storage.write(homeMarineStorage, option.id); }
++    catch { message('无法保存小鱼偏好，请稍后重试'); return; }
++    this.setData({ homeMarine: option.id, homeFishOpen: false });
++  },
+   swipeBegin(e: WechatMiniprogram.TouchEvent) {
+     const p = e.touches[0]; this.touchOrigin = e.touches.length === 1 && p ? { x: p.clientX, y: p.clientY } : null;
+   },
+@@ -348,6 +380,7 @@
+   showBaasNotebook(){
+     const cloud=currentBaas(), session=cloud?.manager.current();
+     if(!cloud||!session)return;
++    if(this.baasScope!==session.scope)this.journalLimit=journalPageSize;
+     this.notebook=withDefaultGroups(cloud.queue.load(session));
+     this.baasScope=session.scope;
+     this.refreshIdentity();
+@@ -382,6 +415,7 @@
+         void cloud.manager.logout().catch(()=>message('退出时遇到异常，请重试')).finally(()=>{
+           if(this.pageClosed)return;
+           this.baasScope='';
++          this.journalLimit=journalPageSize;
+           this.notebook=visibleNotebook(this.storedNotebook,'');
+           this.refreshIdentity();
+           this.setData({miniConnected:false,miniBusy:false,officialBound:false,officialCode:'',current:null,clipboardOffer:null});
+@@ -394,6 +428,7 @@
+     confirm('退出登录？','本机记录不会删除。再次登录后可查看属于该微信账号的公众号记录。',()=>{
+       try{wx.setStorageSync(officialOptIn,false);}catch{message('无法退出，请重试');return;}
+       this.miniSession=null;
++      this.journalLimit=journalPageSize;
+       this.notebook=visibleNotebook(this.storedNotebook,'');
+       this.refreshIdentity();
+       this.setData({miniConnected:false,officialBound:false,officialCode:'',reefRecords:reefRecords(this.notebook)});
+@@ -900,6 +935,7 @@
+         if (this.pageClosed || cloud.manager.current() !== session || this.data.sheet !== sheet || this.detailId !== detailId) return;
+         if (kind === 'image') {
+           if (sheet === 'detail') this.setData({ current: detail(this.officialMediaPreview(record)) });
++          else this.refresh(undefined, undefined, undefined, false);
+           wx.previewImage({ current: src, urls: [src], fail: () => message('图片无法预览，请稍后重试') });
+         } else {
+           this.origin = sheet;
+--- a/miniprogram/pages/index/index.wxml
++++ b/miniprogram/pages/index/index.wxml
+@@ -1,9 +1,10 @@
+ <import src="./feed.wxml"/>
++<import src="./journal.wxml"/>
+ 
+ <view class="shell {{reduced ? 'reduced' : ''}} {{!searchOpen && (!sheet || sheet === 'settings') ? 'shell-paper' : ''}}" style="--top:{{top}}px;--editor-top:{{editorTop}}px;--extra:{{safeExtra}}px;">
+   <view class="motion-probe" aria-hidden="true"></view>
+   <scroll-view class="page home {{searchOpen || sheet === 'detail' || sheet === 'settings' || sheet === 'trash' ? 'page-off' : ''}}"
+-    scroll-y enhanced="{{true}}" show-scrollbar="{{false}}" scroll-into-view="{{jump}}">
++    scroll-y enhanced="{{true}}" show-scrollbar="{{false}}" scroll-into-view="{{jump}}" lower-threshold="300" bindscrolltolower="extendJournal">
+     <view id="feed-top" class="page-inner home-inner">
+       <view class="home-upper">
+       <view class="top">
+@@ -14,7 +15,7 @@
+       </view>
+       <view class="colony-overview"><text class="colony-title">建立你的灵感珊瑚簇</text></view>
+       <view class="colony-slot">
+-        <colony-home wx:if="{{!sheet && !searchOpen && !failed}}" id="home-colony" groups="{{colonyGroups}}" focus-id="{{tab === 'all' ? '' : tab}}" arrival="{{colonyArrival}}" reduced="{{reduced}}" motion-enabled="{{seaMotion}}" bind:focusgroup="focusColony" bind:openrecord="openColonyRecord"/>
++        <colony-home wx:if="{{!sheet && !searchOpen && !failed}}" id="home-colony" groups="{{colonyGroups}}" focus-id="{{tab === 'all' ? '' : tab}}" arrival="{{colonyArrival}}" reduced="{{reduced}}" motion-enabled="{{seaMotion}}" home-marine="{{homeMarine}}" bind:fishhold="openHomeFish" bind:focusgroup="focusColony" bind:openrecord="openColonyRecord"/>
+       </view>
+       <scroll-view class="tabs" scroll-x enhanced="{{true}}" show-scrollbar="{{false}}">
+         <view class="tab-track">
+@@ -26,7 +27,7 @@
+         </view>
+       </scroll-view>
+       </view>
+-      <view class="home-lower">
++      <view class="home-lower {{tab === 'all' ? 'journal-home' : ''}}">
+       <view class="view-head colony-feed-head">
+         <view class="colony-feed-title">{{heading}}</view>
+         <view class="colony-feed-meta"><text>{{colonyFeedCount}} {{tab === 'all' ? '条记录' : '项内容'}}</text>
+@@ -37,7 +38,8 @@
+       <view wx:elif="{{!count}}" class="colony-empty">这簇珊瑚还没有记录。<text>点击下方珊瑚图标，记下第一条内容。</text></view>
+       <view wx:else class="feed-content {{direction}}-{{directionTick}}"
+         bindtouchstart="swipeBegin" bindtouchend="swipeEnd" bindtouchcancel="swipeCancel">
+-        <template is="feed-items" data="{{s:{count:count,mode:mode,cards:cards,columns:columns,items:items},prefix:'feed',landed:landed}}"/>
++        <template wx:if="{{tab === 'all'}}" is="journal-rows" data="{{journal:journal,landed:landed}}"/>
++        <template wx:else is="feed-items" data="{{s:{count:count,mode:mode,cards:cards,columns:columns,items:items},prefix:'feed',landed:landed}}"/>
+       </view>
+       </view>
+     </view>
+@@ -132,12 +134,25 @@
+               <view class="profile-info"><text user-select="true">发送「绑定 {{officialCode}}」给珊瑚记公众号。绑定码 5 分钟有效，发送后回来确认。</text></view>
+               <view class="setting-row"><button class="plain" disabled="{{miniBusy}}" bindtap="copyOfficialCode">复制绑定消息</button><button class="plain" disabled="{{miniBusy}}" bindtap="finishOfficial">我已发送</button></view>
+             </block>
+-            <view wx:if="{{officialBound}}" class="setting-row"><text>公众号文字记录</text><button class="plain" disabled="{{miniBusy}}" bindtap="refreshOfficial">{{miniBusy ? '同步中…' : '同步'}}</button></view>
++            <view wx:if="{{officialBound}}" class="setting-row"><text>公众号记录</text><button class="plain" disabled="{{miniBusy}}" bindtap="refreshOfficial">{{miniBusy ? '同步中…' : '同步'}}</button></view>
+           </block>
+         </view>
+       </block>
+     </view>
+   </scroll-view>
++
++  <view wx:if="{{homeFishOpen}}" class="personal-edit-mask corn-fish-overlay" bindtap="closeHomeFish" catchtouchmove="noop">
++    <view class="personal-sheet corn-fish-sheet" catchtap="noop" role="dialog" aria-modal="true" aria-label="换小鱼">
++      <view class="corn-fish-sheet-head"><view class="corn-fish-sheet-title">换小鱼</view><button class="corn-fish-close" bindtap="closeHomeFish" aria-label="关闭换小鱼">×</button></view>
++      <scroll-view class="corn-fish-scroll" scroll-y="{{true}}" enhanced="{{true}}" show-scrollbar="{{false}}">
++        <view class="corn-fish-choices" role="group" aria-label="海洋生物选择">
++          <button wx:for="{{homeFishChoices}}" wx:key="id" data-id="{{item.id}}" class="corn-fish-choice {{item.id === homeMarine ? 'corn-fish-selected' : ''}}" bindtap="pickHomeFish" aria-pressed="{{item.id === homeMarine ? 'true' : 'false'}}">
++            <image src="{{item.src}}" mode="aspectFit" aria-hidden="true"/><text>{{item.name}}</text>
++          </button>
++        </view>
++      </scroll-view>
++    </view>
++  </view>
+ 
+   <view class="dock">
+     <button class="dock-side {{sheet !== 'settings' && sheet !== 'trash' ? 'dock-active' : ''}}" bindtap="home" hover-class="pressed" aria-label="首页">
+--- a/miniprogram/pages/index/index.wxss
++++ b/miniprogram/pages/index/index.wxss
+@@ -1,3 +1,6 @@
++@import "./journal.wxss";
++@import "./home-marine.wxss";
++
+ .shell { position: relative; height: 100vh; overflow: hidden; box-sizing: border-box; background: #fff; color: var(--ink);
+   --dock: calc(82px + var(--extra)); --out: cubic-bezier(.18,.83,.24,1); }
+ .page { position: absolute; top: var(--top); bottom: var(--dock); left: 0; right: 0; width: 100%; height: calc(100% - var(--top) - var(--dock)); background: #fff; }
+--- a/tests/page.test.cjs
++++ b/tests/page.test.cjs
+@@ -55,7 +55,7 @@
+ test('WXML directly binds to implemented page handlers and runtime assets exist', () => {
+   const { page } = mount();
+   const dir = resolve(__dirname, '../dist');
+-  const markup = ['index', 'feed'].map(x => readFileSync(resolve(dir, 'pages/index/' + x + '.wxml'), 'utf8')).join('\n');
++  const markup = ['index', 'feed', 'journal'].map(x => readFileSync(resolve(dir, 'pages/index/' + x + '.wxml'), 'utf8')).join('\n');
+   for (const m of markup.matchAll(/\b(?:bind|catch)[a-z]+="([a-zA-Z][\w]*)"/g)) {
+     assert.equal(typeof page[m[1]], 'function', m[1]);
+   }
+@@ -71,6 +71,46 @@
+   for (const file of ['coral-coral.png', 'fingerprint-soft.png', ...Array.from({ length: 10 }, (_, i) => 'branch-' + i + '.png')]) {
+     assert(existsSync(resolve(dir, 'assets/v16', file)), file);
+   }
++});
++
++test('all tab extends the journal without changing record categories or stored notes', () => {
++  const { page } = mount();
++  const { journalPageSize } = require('../dist/core/journal.js');
++  const sample = page.notebook.notes[0];
++  page.notebook = { ...page.notebook, notes: Array.from({ length: 60 }, (_, i) => ({
++    ...sample, id: 'local-' + i, title: '记录 ' + i, createdAt: Date.now() - i * 2000,
++  })) };
++  const visible = () => page.data.journal.months.flatMap(month => month.days.flatMap(day => day.rows.map(row => row.id)));
++  page.refresh('all', '');
++  assert.equal(visible().length, journalPageSize);
++  const first = visible();
++  page.extendJournal();
++  assert.equal(visible().length, 60);
++  assert.deepEqual(visible().slice(0, journalPageSize), first);
++  assert.equal(page.notebook.notes.length, 60);
++  page.refresh('image', '');
++  page.extendJournal();
++  assert.deepEqual(visible(), []);
++  assert.equal(page.data.tab, 'image');
++});
++
++test('changing the V24 home animal only updates the local appearance preference', () => {
++  const { page, storage } = mount();
++  const { homeMarineStorage } = require('../dist/core/home-marine.js');
++  const notebook = structuredClone(page.notebook);
++  const baseline = new Map(storage);
++  page.pickHomeFish(event({ id: 'sponge' }));
++  assert.equal(page.data.homeMarine, 'clown');
++  page.openHomeFish();
++  assert.equal(page.data.homeFishChoices.length, 14);
++  page.pickHomeFish(event({ id: 'unknown' }));
++  assert.equal(page.data.homeFishOpen, true);
++  page.pickHomeFish(event({ id: 'sponge' }));
++  assert.equal(page.data.homeFishOpen, false);
++  assert.equal(page.data.homeMarine, 'sponge');
++  assert.deepEqual(page.notebook, notebook);
++  assert.deepEqual(storage, new Map([...baseline, [homeMarineStorage, 'sponge']]));
++  assert.equal(mount(storage).page.data.homeMarine, 'sponge');
+ });
+ 
+ test('page flow: smart clipboard → reorder → save → search → edit, with reduced motion enabled', () => {
