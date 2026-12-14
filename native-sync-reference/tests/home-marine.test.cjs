@@ -2,11 +2,11 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { statSync } = require('node:fs');
 const { homeMarineChoice, homeMarineOptions } = require('../dist/core/home-marine');
-const { createColonyScene } = require('../dist/core/colony-scene');
+const { createColonyScene } = require('../dist/core/colony-v24');
 const { marineMesh, creatureMotion } = require('../dist/core/marine-mesh');
 
 const drawContext = () => ({ fillStyle: '', globalAlpha: 1, clearRect(){}, beginPath(){}, moveTo(){},
-  lineTo(){}, arc(){}, closePath(){}, fill(){}, fillText(){}, drawImage(){} });
+  save(){},restore(){},clip(){},stroke(){},quadraticCurveTo(){},lineTo(){}, arc(){}, closePath(){}, fill(){}, fillText(){}, drawImage(){} });
 
 test('V24 has an on-device thumbnail, meshes and a distinct motion profile for each home animal', () => {
   assert.equal(new Set(homeMarineOptions.map(animal => animal.id)).size, 14);

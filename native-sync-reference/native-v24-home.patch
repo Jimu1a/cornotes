@@ -1,0 +1,143 @@
+--- a/miniprogram/pages/index/index.ts
++++ b/miniprogram/pages/index/index.ts
+@@ -4,7 +4,8 @@
+ } from '../../core/model';
+ import { accounts, localRepository, type Account } from '../../core/local';
+ import { defaultIdentity, identityRepository, oceanPresets, selectOceanIdentity, type Identity } from '../../core/identity';
+-import { colonyGroups, detail, feed, flatKinds, groupIcon, groupIcons, icons } from '../../core/presenter';
++import { colonyGroups } from '../../core/preview-v24';
++import { detail, feed, flatKinds, groupIcon, groupIcons, icons } from '../../core/presenter';
+ import { journalFeed, journalPageSize } from '../../core/journal';
+ import { homeMarineChoice, homeMarineOptions, homeMarineStorage } from '../../core/home-marine';
+ import { gatherMs, flyMs, gatherBranches, flightStyle, type Bounds } from '../../core/motion';
+@@ -100,7 +101,7 @@
+     flight: '', landed: false, gathering: false, branches: gatherBranches(),
+     spinning: false, morph: '', morphTitle: '', toast: '', reefRecords: [] as ReefRecord[],
+     total: 0, blockCount: 0, groupTotal: 0, customGroupTotal:0, trash: [] as { id: string; title: string }[],
+-    colonyGroups: [] as ColonyGroup[], colonyCount: 0, colonyFeedCount:0, colonyTabs: initialFeed.tabs, colonyArrival: null as Arrival|null,
++    historyResume:null as object|null, colonyGroups: [] as ColonyGroup[], colonyCount: 0, colonyFeedCount:0, colonyTabs: initialFeed.tabs, colonyArrival: null as Arrival|null,
+   },
+   ...pageRuntime(),
+   onLoad() {
+@@ -169,7 +170,7 @@
+       this.storedNotebook = notebook;
+       this.notebook = visibleNotebook(notebook,this.miniSession?.userId||'');
+       this.refreshIdentity();
+-      this.setData({ failed: false, account, accountName: publicBuild ? '当前设备' : accounts.find(x => x.id === account)!.name, sheet: '', searchOpen: false, query: '', tab: 'all' });
++      this.setData({ historyResume:null, failed: false, account, accountName: publicBuild ? '当前设备' : accounts.find(x => x.id === account)!.name, sheet: '', searchOpen: false, query: '', tab: 'all' });
+       this.refresh('all', '');
+     } catch (e) {
+       if (!this.data.accountName) this.setData({ failed: true });
+@@ -193,9 +194,10 @@
+     const next = feed(previewNotebook, nextTab, '');
+     const searchFeed = this.data.searchOpen ? feed(previewNotebook, this.data.filter, nextQuery, true, false) : undefined;
+     const journal = nextTab === 'all' ? journalFeed(previewNotebook, this.journalLimit) : emptyJournal;
+-    const groups = colonyGroups(this.notebook);
++    const groups = colonyGroups(previewNotebook,this.data.colonyArrival,nextTab);
+     this.setData({ ...next, journal, tab: nextTab, query: nextQuery,
+-      colonyGroups: groups, colonyCount: groups.reduce((sum,g)=>sum+g.items.length,0), colonyFeedCount:nextTab==='all'?this.notebook.notes.length:groups.find(g=>g.id===nextTab)?.items.length||0,
++      historyResume:nextTab===this.data.tab&&groups.some(g=>g.items.some(i=>i.record.id===(this.data.historyResume as {anchor?:string}|null)?.anchor))?this.data.historyResume:null,
++      colonyGroups: groups, colonyCount: groups.reduce((sum,g)=>sum+g.count,0), colonyFeedCount:nextTab==='all'?this.notebook.notes.length:groups.find(g=>g.id===nextTab)?.count||0,
+       colonyTabs: next.tabs,
+       total: this.notebook.notes.length, groupTotal: groups.length, customGroupTotal:this.notebook.groups.filter(g=>!isDefaultGroup(g.id)).length,
+       blockCount: this.notebook.notes.reduce((sum, n) => sum + n.blocks.length, 0),
+@@ -266,7 +268,8 @@
+     if (tab === this.data.tab || !this.data.tabs.some(t=>t.id===tab)) return;
+     this.switchTab(tab, 'next');
+   },
+-  openColonyRecord(e: WechatMiniprogram.CustomEvent<{noteId:string;blockId:string}>) {
++  openColonyRecord(e: WechatMiniprogram.CustomEvent<{noteId:string;blockId:string;historyResume?:object}>) {
++    this.setData({historyResume:e.detail.historyResume||null});
+     this.showDetail(e.detail.noteId, e.detail.blockId, false);
+   },
+   openHomeFish() {
+--- a/miniprogram/pages/index/index.wxml
++++ b/miniprogram/pages/index/index.wxml
+@@ -9,23 +9,23 @@
+       <view class="home-upper">
+       <view class="top">
+         <button class="brand" bindtap="home" hover-class="pressed" aria-label="珊瑚记 Cornotes">
+-          <template is="icon" data="{{name:'coral',tone:'coral',className:'brand-mark'}}"/><text class="brand-name">珊瑚记</text><text class="wordmark">Cornotes</text>
+-        </button>
+-        <button class="search-launch" bindtap="openSearch" hover-class="pressed" aria-label="搜索记录"><template is="icon" data="{{name:'search',tone:'ink'}}"/></button>
+-      </view>
+-      <view class="colony-overview"><text class="colony-title">建立你的灵感珊瑚簇</text></view>
++          <image class="brand-mark" src="/assets/v29/icons/brand-coral.png" mode="aspectFit"/><text class="brand-name">珊瑚记</text><text class="wordmark">Cornotes</text>
++        </button>
++      </view>
++      <view class="colony-overview"><text class="colony-title">建立你的灵感珊瑚簇</text>
++        <button class="search-launch" bindtap="openSearch" hover-class="pressed" aria-label="搜索记录"><template is="icon" data="{{name:'search',tone:'ink'}}"/></button></view>
+       <view class="colony-slot">
+-        <colony-home wx:if="{{!sheet && !searchOpen && !failed}}" id="home-colony" groups="{{colonyGroups}}" focus-id="{{tab === 'all' ? '' : tab}}" arrival="{{colonyArrival}}" reduced="{{reduced}}" motion-enabled="{{seaMotion}}" home-marine="{{homeMarine}}" bind:fishhold="openHomeFish" bind:focusgroup="focusColony" bind:openrecord="openColonyRecord"/>
+-      </view>
+-      <scroll-view class="tabs" scroll-x enhanced="{{true}}" show-scrollbar="{{false}}">
++        <colony-home wx:if="{{!sheet && !searchOpen && !failed}}" id="home-colony" history-resume="{{historyResume}}" groups="{{colonyGroups}}" focus-id="{{tab === 'all' ? '' : tab}}" arrival="{{colonyArrival}}" reduced="{{reduced}}" motion-enabled="{{seaMotion}}" home-marine="{{homeMarine}}" bind:fishhold="openHomeFish" bind:focusgroup="focusColony" bind:openrecord="openColonyRecord"/>
++      </view>
++      <view class="home-nav-row"><scroll-view class="tabs" scroll-x enhanced="{{true}}" show-scrollbar="{{false}}">
+         <view class="tab-track">
+           <button wx:for="{{colonyTabs}}" wx:key="id" id="nav-{{item.id}}" class="tab {{tab === item.id ? 'tab-active' : ''}}"
+             data-id="{{item.id}}" bindtap="tapTab" bindlongpress="groupMenu" hover-class="tab-pressed" aria-label="{{item.name}}{{tab === item.id ? '，已选中' : ''}}">
+             <template is="flat-icon" data="{{name:item.icon,className:'tab-glyph'}}"/><text class="tab-label">{{item.name}}</text>
+           </button>
+-          <button class="tab-add" bindtap="newGroup" hover-class="pressed" aria-label="新建分组"><template is="icon" data="{{name:'plus'}}"/></button>
+         </view>
+       </scroll-view>
++          <button class="tab-add" bindtap="newGroup" hover-class="pressed" aria-label="新建分组"><template is="icon" data="{{name:'plus'}}"/></button></view>
+       </view>
+       <view class="home-lower {{tab === 'all' ? 'journal-home' : ''}}">
+       <view class="view-head colony-feed-head">
+@@ -159,7 +159,7 @@
+       <image class="dock-glyph" src="{{sheet === 'settings' || sheet === 'trash' ? '/assets/v30-profile/home-idle.png' : '/assets/v30-profile/home-active.png'}}" aria-hidden="true"/><text>首页</text>
+     </button>
+     <button class="launcher {{spinning ? 'spinning' : ''}}" bindtap="begin" hover-class="launch-pressed" disabled="{{failed}}" aria-label="收录内容">
+-      <template is="icon" data="{{name:'coral',tone:'coral',className:'launch-star'}}"/><text class="dock-capture">收录</text>
++      <image class="launch-star" src="/assets/v29/icons/brand-coral.png" mode="aspectFit"/><text class="dock-capture">收录</text>
+     </button>
+     <button class="dock-side {{sheet === 'settings' || sheet === 'trash' ? 'dock-active' : ''}}" bindtap="openSettings" hover-class="pressed" aria-label="我的空间">
+       <image class="dock-glyph" src="{{sheet === 'settings' || sheet === 'trash' ? '/assets/v30-profile/profile-active.png' : '/assets/v30-profile/profile-idle.png'}}" aria-hidden="true"/><text>我的</text>
+--- a/miniprogram/pages/index/index.wxss
++++ b/miniprogram/pages/index/index.wxss
+@@ -327,3 +327,28 @@
+   .tab,.tab-label,.tab-glyph,.launch-star { transition: none !important; }
+   .gather,.flight,.morph { display: none; }
+ }
++
++/* V24 native home */
++.home-inner .top { min-height:44px; margin-bottom:0; }
++.home-inner .brand { margin-left:-2px; }
++.home-inner .brand-mark { width:29px; height:29px; top:0; transform:none; }
++.home-inner .colony-overview { min-height:44px; margin:0; justify-content:space-between; gap:12px; }
++.home-inner .colony-title { font-size:15px;line-height:1.5;flex:1; min-width:0; }
++.home-inner .search-launch { width:44px; height:44px; margin:0; flex:none; display:flex; align-items:center; justify-content:flex-end; padding-right:0; }
++.home-inner .search-launch .glyph { width:23px; height:23px; }
++.home-inner .home-nav-row { display:flex;align-items:center;gap:6px;min-width:0; }
++.home-inner .home-nav-row .tabs { flex:1 1 0; width:0;min-width:0; }
++.home-inner .home-nav-row .tab-add {
++  width:44px;min-width:44px;height:44px;flex:0 0 44px;
++  background:transparent;border:0;border-radius:0;box-shadow:none;
++  -webkit-backdrop-filter:none;backdrop-filter:none;overflow:visible;
++}
++.home-inner .home-nav-row .tab-add .glyph {width:23px;height:23px;}
++.home-inner .home-nav-row .tab-add::before { content:none; }
++.home-inner .brand-name {font-size:24px;font-weight:700}
++.home-inner .wordmark {font-size:13px;color:#657369;transform:translateY(3px)}
++.colony-slot {position:relative;width:calc(100% + 44px);margin:0 -22px 3px}
++.home-inner .tab-track {padding:3px 0;min-height:50px}
++.home-inner .tab {box-sizing:border-box;min-width:44px;height:44px;flex:none;justify-content:center;align-items:center;padding:0;background:rgba(255,255,255,.17);border:1px solid rgba(255,255,255,.51);border-radius:13px;box-shadow:inset 0 1px 0 rgba(255,255,255,.49)}
++.home-inner .tab-active {padding:0 10px;border-color:#fff;border-radius:15px;background:linear-gradient(154deg,rgba(255,255,255,.75),rgba(255,255,255,.28) 54%,rgba(233,245,237,.56));box-shadow:inset 0 1px 0 #fff,0 2px 6px rgba(37,71,55,.09)}
++.home-inner .tab-glyph,.home-inner .tab-active .tab-glyph {width:23px;height:23px;flex:none}
+--- a/miniprogram/pages/index/journal.wxss
++++ b/miniprogram/pages/index/journal.wxss
+@@ -8,10 +8,10 @@
+ .journal-day + .journal-day { margin-top: 30px; }
+ .journal-row { display: flex; align-items: flex-start; gap: 13px; min-width: 0; }
+ .journal-row + .journal-row { margin-top: 13px; }
+-.journal-date { flex: 0 0 52px; padding-top: 1px; color: #254437; line-height: 1.08; }
++.journal-date { display:flex;align-items:baseline;gap:2px;white-space:nowrap;flex: 0 0 52px; padding-top: 1px; color: #254437; line-height: 1.08; }
+ .journal-number, .journal-relative { display: block; font-size: 26px; font-weight: 680; letter-spacing: -1.1px; }
+ .journal-relative { font-size: 21px; }
+-.journal-month-short { display: block; margin-top: 4px; color: #547065; font-size: 11px; }
++.journal-month-short { font-weight:520; color: #547065; font-size: 11px; }
+ .journal-content { display: flex; flex: 1; min-width: 0; flex-direction: column; gap: 8px; color: #294037; }
+ .journal-copy { display: flex; flex-direction: column; gap: 7px; }
+ .journal-title, .journal-body { white-space: pre-wrap; overflow-wrap: anywhere; word-break: break-word; overflow: hidden; }

@@ -8,10 +8,10 @@
 .journal-day + .journal-day { margin-top: 30px; }
 .journal-row { display: flex; align-items: flex-start; gap: 13px; min-width: 0; }
 .journal-row + .journal-row { margin-top: 13px; }
-.journal-date { flex: 0 0 52px; padding-top: 1px; color: #254437; line-height: 1.08; }
+.journal-date { display:flex;align-items:baseline;gap:2px;white-space:nowrap;flex: 0 0 52px; padding-top: 1px; color: #254437; line-height: 1.08; }
 .journal-number, .journal-relative { display: block; font-size: 26px; font-weight: 680; letter-spacing: -1.1px; }
 .journal-relative { font-size: 21px; }
-.journal-month-short { display: block; margin-top: 4px; color: #547065; font-size: 11px; }
+.journal-month-short { font-weight:520; color: #547065; font-size: 11px; }
 .journal-content { display: flex; flex: 1; min-width: 0; flex-direction: column; gap: 8px; color: #294037; }
 .journal-copy { display: flex; flex-direction: column; gap: 7px; }
 .journal-title, .journal-body { white-space: pre-wrap; overflow-wrap: anywhere; word-break: break-word; overflow: hidden; }
