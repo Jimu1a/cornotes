@@ -1,0 +1,134 @@
+--- a/miniprogram/pages/index/index.ts
++++ b/miniprogram/pages/index/index.ts
+@@ -101,6 +101,7 @@
+     flight: '', landed: false, gathering: false, branches: gatherBranches(),
+     spinning: false, morph: '', morphTitle: '', toast: '', reefRecords: [] as ReefRecord[],
+     total: 0, blockCount: 0, groupTotal: 0, customGroupTotal:0, trash: [] as { id: string; title: string }[],
++    railWidth:69, railLeft:0, railFade:17,
+     historyResume:null as object|null, colonyGroups: [] as ColonyGroup[], colonyCount: 0, colonyFeedCount:0, colonyTabs: initialFeed.tabs, colonyArrival: null as Arrival|null,
+   },
+   ...pageRuntime(),
+@@ -194,11 +195,15 @@
+     const next = feed(previewNotebook, nextTab, '');
+     const searchFeed = this.data.searchOpen ? feed(previewNotebook, this.data.filter, nextQuery, true, false) : undefined;
+     const journal = nextTab === 'all' ? journalFeed(previewNotebook, this.journalLimit) : emptyJournal;
++    const selected = Math.max(0,next.tabs.findIndex(t=>t.id===nextTab));
++    const label = next.tabs[selected]?.name || '';
++    const width = Math.ceil(Array.from(label).reduce((sum,c)=>sum+(/[^ -~]/.test(c)?11:6.5),0));
++    const railWidth = Math.max(60,47+Math.min(74,width));
+     const groups = colonyGroups(previewNotebook,this.data.colonyArrival,nextTab);
+     this.setData({ ...next, journal, tab: nextTab, query: nextQuery,
+       historyResume:nextTab===this.data.tab&&groups.some(g=>g.items.some(i=>i.record.id===(this.data.historyResume as {anchor?:string}|null)?.anchor))?this.data.historyResume:null,
+       colonyGroups: groups, colonyCount: groups.reduce((sum,g)=>sum+g.count,0), colonyFeedCount:nextTab==='all'?this.notebook.notes.length:groups.find(g=>g.id===nextTab)?.count||0,
+-      colonyTabs: next.tabs,
++      colonyTabs: next.tabs, railWidth, railLeft:selected*45,
+       total: this.notebook.notes.length, groupTotal: groups.length, customGroupTotal:this.notebook.groups.filter(g=>!isDefaultGroup(g.id)).length,
+       blockCount: this.notebook.notes.reduce((sum, n) => sum + n.blocks.length, 0),
+       trash: (this.notebook.trash || []).map(x => ({ id: x.note.id, title: x.note.title })),
+@@ -254,6 +259,12 @@
+     this.notebook = next;
+     const used = new Set(paths(allNotes(saved)));
+     for (const file of new Set(oldPaths)) if (!used.has(file)) discardFile(file);
++  },
++  scrollRail(e:WechatMiniprogram.ScrollViewScroll) {
++    const {scrollWidth,scrollLeft}=e.detail;
++    const remaining = scrollWidth-scrollLeft-(wx.getWindowInfo().windowWidth-94);
++    const railFade = remaining<=1?0:Math.min(17,Math.round(remaining*.78));
++    if(railFade!==this.data.railFade)this.setData({railFade});
+   },
+   tapTab(e: EventData) {
+     const tab = String(ds(e).id);
+--- a/miniprogram/pages/index/index.wxml
++++ b/miniprogram/pages/index/index.wxml
+@@ -17,9 +17,10 @@
+       <view class="colony-slot">
+         <colony-home wx:if="{{!sheet && !searchOpen && !failed}}" id="home-colony" history-resume="{{historyResume}}" groups="{{colonyGroups}}" focus-id="{{tab === 'all' ? '' : tab}}" arrival="{{colonyArrival}}" reduced="{{reduced}}" motion-enabled="{{seaMotion}}" home-marine="{{homeMarine}}" bind:fishhold="openHomeFish" bind:focusgroup="focusColony" bind:openrecord="openColonyRecord"/>
+       </view>
+-      <view class="home-nav-row"><scroll-view class="tabs" scroll-x enhanced="{{true}}" show-scrollbar="{{false}}">
++      <view class="home-nav-row"><scroll-view class="tabs" bindscroll="scrollRail" style="--fade:{{railFade}}px" scroll-x enhanced="{{true}}" show-scrollbar="{{false}}">
+         <view class="tab-track">
+-          <button wx:for="{{colonyTabs}}" wx:key="id" id="nav-{{item.id}}" class="tab {{tab === item.id ? 'tab-active' : ''}}"
++          <view class="rail-glass" aria-hidden="true" style="transform:translateX({{railLeft}}px);width:{{railWidth}}px"></view>
++          <button wx:for="{{colonyTabs}}" wx:key="id" id="nav-{{item.id}}" style="width:{{tab === item.id ? railWidth : 39}}px" class="tab {{tab === item.id ? 'tab-active' : ''}}"
+             data-id="{{item.id}}" bindtap="tapTab" bindlongpress="groupMenu" hover-class="tab-pressed" aria-label="{{item.name}}{{tab === item.id ? '，已选中' : ''}}">
+             <template is="flat-icon" data="{{name:item.icon,className:'tab-glyph'}}"/><text class="tab-label">{{item.name}}</text>
+           </button>
+@@ -128,13 +129,26 @@
+           <button wx:if="{{!publicBuild}}" class="profile-login" hover-class="pressed" bindtap="toggleAccount">{{account === 'blank' ? '退出模拟登录' : '体验模拟登录'}}</button>
+           <block wx:if="{{publicBuild}}">
+             <button wx:if="{{!miniConnected}}" class="personal-row" disabled="{{miniBusy}}" bindtap="miniLogin" hover-class="pressed"><image src="/assets/v30-profile/account.png" aria-hidden="true"/><text>{{miniBusy ? '登录中…' : '微信登录'}}</text><image class="personal-chevron" src="/assets/v30-profile/chev.png" aria-hidden="true"/></button>
+-            <button wx:else class="personal-row profile-exit" disabled="{{miniBusy}}" bindtap="miniSignOut" hover-class="pressed"><image src="/assets/v30-profile/logout.png" aria-hidden="true"/><text>退出登录</text><image class="personal-chevron" src="/assets/v30-profile/chev.png" aria-hidden="true"/></button>
+-            <view wx:if="{{miniConnected && officialBindingAvailable}}" class="setting-row"><text>公众号</text><button wx:if="{{officialBound && baasBindingAvailable}}" class="plain" disabled="{{miniBusy}}" bindtap="unbindBaasOfficial">解绑</button><text wx:elif="{{officialBound}}">已绑定</text><button wx:else class="plain" disabled="{{miniBusy}}" bindtap="beginOfficial">{{officialCode ? '重新生成绑定码' : '绑定公众号'}}</button></view>
+-            <block wx:if="{{officialCode && !officialBound}}">
+-              <view class="profile-info"><text user-select="true">发送「绑定 {{officialCode}}」给珊瑚记公众号。绑定码 5 分钟有效，发送后回来确认。</text></view>
+-              <view class="setting-row"><button class="plain" disabled="{{miniBusy}}" bindtap="copyOfficialCode">复制绑定消息</button><button class="plain" disabled="{{miniBusy}}" bindtap="finishOfficial">我已发送</button></view>
++            <block wx:if="{{miniConnected}}">
++              <block wx:if="{{officialBindingAvailable}}">
++                <button wx:if="{{!officialBound}}" class="personal-row" disabled="{{miniBusy}}" bindtap="beginOfficial" hover-class="pressed">
++                  <image src="/assets/v30-profile/official.png" aria-hidden="true"/><text>{{officialCode ? '重新生成绑定码' : '绑定微信公众号'}}</text><image class="personal-chevron" src="/assets/v30-profile/chev.png" aria-hidden="true"/>
++                </button>
++                <button wx:elif="{{baasBindingAvailable}}" class="personal-row" disabled="{{miniBusy}}" bindtap="unbindBaasOfficial" hover-class="pressed">
++                  <image src="/assets/v30-profile/official.png" aria-hidden="true"/><text>微信公众号</text><text class="account-action">解绑</text><image class="personal-chevron" src="/assets/v30-profile/chev.png" aria-hidden="true"/>
++                </button>
++                <view wx:else class="personal-row"><image src="/assets/v30-profile/official.png" aria-hidden="true"/><text>微信公众号</text><text class="account-action">已绑定</text></view>
++                <block wx:if="{{officialCode && !officialBound}}">
++                  <view class="account-code"><text user-select="true">发送「绑定 {{officialCode}}」给珊瑚记公众号。绑定码 5 分钟有效，发送后回来确认。</text>
++                    <view class="account-code-actions"><button disabled="{{miniBusy}}" bindtap="copyOfficialCode">复制绑定消息</button><button disabled="{{miniBusy}}" bindtap="finishOfficial">我已发送</button></view>
++                  </view>
++                </block>
++              </block>
++              <button wx:if="{{officialBound}}" class="personal-row" disabled="{{miniBusy}}" bindtap="refreshOfficial" hover-class="pressed">
++                <image src="/assets/v30-profile/sync.png" aria-hidden="true"/><text>公众号记录</text><text class="account-action">{{miniBusy ? '同步中…' : '同步'}}</text><image class="personal-chevron" src="/assets/v30-profile/chev.png" aria-hidden="true"/>
++              </button>
+             </block>
+-            <view wx:if="{{officialBound}}" class="setting-row"><text>公众号记录</text><button class="plain" disabled="{{miniBusy}}" bindtap="refreshOfficial">{{miniBusy ? '同步中…' : '同步'}}</button></view>
++            <button wx:if="{{miniConnected}}" class="personal-row profile-exit" disabled="{{miniBusy}}" bindtap="miniSignOut" hover-class="pressed"><image src="/assets/v30-profile/logout.png" aria-hidden="true"/><text>退出登录</text><image class="personal-chevron" src="/assets/v30-profile/chev.png" aria-hidden="true"/></button>
+           </block>
+         </view>
+       </block>
+--- a/miniprogram/pages/index/index.wxss
++++ b/miniprogram/pages/index/index.wxss
+@@ -238,8 +238,8 @@
+ .shell-paper,.home { background:#f8f8f5; }
+ .home-inner { padding:0; }
+ .shell { --dock:calc(74px + var(--extra)); }
+-.home-upper { padding:14px 22px 20px; background:#f8f8f5; }
+-.home-lower { position:relative; min-height:180px; margin-top:-17px; padding:30px 22px 42px; border-radius:28px 28px 0 0; background:#fff; }
++.home-upper { padding:14px 22px 9px; background:#f8f8f5; }
++.home-lower { position:relative; min-height:180px; margin-top:0; padding:30px 22px 42px; border-radius:28px 28px 0 0; background:#fff; }
+ .home-inner .top { margin-bottom:20px; }
+ .home-inner .brand { gap:3px; }
+ .home-inner .brand-mark { margin-right:0; }
+@@ -348,7 +348,29 @@
+ .home-inner .brand-name {font-size:24px;font-weight:700}
+ .home-inner .wordmark {font-size:13px;color:#657369;transform:translateY(3px)}
+ .colony-slot {position:relative;width:calc(100% + 44px);margin:0 -22px 3px}
+-.home-inner .tab-track {padding:3px 0;min-height:50px}
+-.home-inner .tab {box-sizing:border-box;min-width:44px;height:44px;flex:none;justify-content:center;align-items:center;padding:0;background:rgba(255,255,255,.17);border:1px solid rgba(255,255,255,.51);border-radius:13px;box-shadow:inset 0 1px 0 rgba(255,255,255,.49)}
+-.home-inner .tab-active {padding:0 10px;border-color:#fff;border-radius:15px;background:linear-gradient(154deg,rgba(255,255,255,.75),rgba(255,255,255,.28) 54%,rgba(233,245,237,.56));box-shadow:inset 0 1px 0 #fff,0 2px 6px rgba(37,71,55,.09)}
++.home-nav-row .tabs {
++  -webkit-mask-image:linear-gradient(to right,#000 calc(100% - var(--fade)),transparent 100%);
++  mask-image:linear-gradient(to right,#000 calc(100% - var(--fade)),transparent 100%);
++}
++.home-inner .tab-track {position:relative;padding:3px 0;min-height:50px}
++.home-inner .tab {
++  box-sizing:border-box;min-width:0;height:44px;flex:none;padding:0;
++  background:linear-gradient(151deg,rgba(255,255,255,.66),rgba(255,255,255,.38) 66%,rgba(255,255,255,.10));
++  border:1px solid rgba(255,255,255,.60);border-bottom-color:transparent;border-radius:13px;
++  transition:width .32s cubic-bezier(.2,.8,.2,1),transform .15s;
++}
++.home-inner .tab-active {background:transparent;border-color:transparent}
+ .home-inner .tab-glyph,.home-inner .tab-active .tab-glyph {width:23px;height:23px;flex:none}
++.home-inner .tab-active .tab-label {min-width:0;max-width:74px}
++.rail-glass {
++  position:absolute;top:3px;left:0;height:44px;pointer-events:none;border-radius:15px;
++  border:1px solid rgba(255,255,255,.62);border-bottom-color:transparent;
++  background:radial-gradient(ellipse at 50% 0%,rgba(255,255,255,.72),rgba(255,255,255,0) 58%),linear-gradient(170deg,rgba(255,255,255,.66),rgba(255,255,255,.50) 60%,rgba(255,255,255,.19));
++  transition:transform .35s cubic-bezier(.22,.85,.23,1),width .3s cubic-bezier(.2,.8,.2,1);
++}
++.reduced .rail-glass,.reduced .home-inner .tab {transition:none}
++@media (prefers-reduced-motion:reduce){.rail-glass,.home-inner .tab {transition:none}}
++.personal-row .account-action {flex:none;font-size:12px;font-weight:400;color:#68786d}
++.account-code {padding:12px 0 0 34px;border-bottom:1px solid #eff1ed;color:#68786d;font-size:12px;line-height:1.6}
++.account-code-actions {display:flex;justify-content:space-between;color:#43594c;font-weight:560}
++.account-code-actions button {min-height:44px}
