@@ -1,0 +1,562 @@
+--- a/miniprogram/pages/index/index.ts
++++ b/miniprogram/pages/index/index.ts
+@@ -73,7 +73,7 @@
+   miniSession: null as MiniSession|null, pageClosed: false,
+   owner: 'sample' as Account, target: null as Target | null, origin: '' as Sheet, resumeAssignment: false,
+   detailId: '', originalDraft: '', pendingPaths: [] as string[], readClipboard: false, saving: false, motionTick: 0,
+-  identityScope: '', identityEditScope: '',
++  identityScope: '', identityEditScope: '', avatarTicket:0,
+   baasScope: '', baasDetach: null as (()=>void)|null,
+   journalLimit: journalPageSize,
+   clipboardSeen: new Set<string>(), clipboardTick: 0, clipboardTimer: 0 as ReturnType<typeof setTimeout>,
+@@ -86,10 +86,12 @@
+ Page({
+   data: {
+     ...initialFeed, journal: emptyJournal, tab: 'all', query: '', navAnchor: '', jump: '', top: 46, editorTop: 46, safeExtra: 0,
++    searchTypes:[{id:'all',name:'全部'},...types.map(id=>({id,name:labels[id]}))],
++    searchGroups:[] as {id:string;name:string}[],
+     searchOpen: false, searchFocus: false, filter: 'all', searchFeed: initialFeed, direction: '', directionTick: 0,
+     sheet: '' as Sheet, reduced: false, reducedPreference: false, systemReduced: false, accountName: '', accounts: publicBuild ? [] : accounts, account: 'sample' as Account, failed: false,
+     publicBuild, miniBusy: false, miniConnected: false, officialBound: false, officialCode: '', officialBindingAvailable: true, baasBindingAvailable: false,
+-    identity: defaultIdentity(), identityDraft: null as Identity | null, oceanPresets, smartPaste: true, seaMotion: true,
++    identityBusy:false, identity: defaultIdentity(), identityDraft: null as Identity | null, oceanPresets, smartPaste: true, seaMotion: true,
+     homeMarine: homeMarineOptions[0].id, homeFishChoices: homeMarineOptions, homeFishOpen: false,
+     clipboardOffer: null as { raw: string; preview: string; id: string; key: string } | null, aboutOpen:false,
+     editor: draft(0), editing: false, draftPicker: false, smart: '', editorError: '', smartHint: '识别网址时自动生成链接卡片',
+@@ -101,7 +103,7 @@
+     flight: '', landed: false, gathering: false, branches: gatherBranches(),
+     spinning: false, morph: '', morphTitle: '', toast: '', reefRecords: [] as ReefRecord[],
+     total: 0, blockCount: 0, groupTotal: 0, customGroupTotal:0, trash: [] as { id: string; title: string }[],
+-    railWidth:69, railLeft:0, railFade:17,
++    railWidth:71, railLeft:0, railFade:17,
+     historyResume:null as object|null, colonyGroups: [] as ColonyGroup[], colonyCount: 0, colonyFeedCount:0, colonyTabs: initialFeed.tabs, colonyArrival: null as Arrival|null,
+   },
+   ...pageRuntime(),
+@@ -193,17 +195,22 @@
+     const nextQuery = query ?? this.data.query;
+     const previewNotebook = { ...this.notebook, notes: this.notebook.notes.map(note => this.officialMediaPreview(note)) };
+     const next = feed(previewNotebook, nextTab, '');
+-    const searchFeed = this.data.searchOpen ? feed(previewNotebook, this.data.filter, nextQuery, true, false) : undefined;
++    const searchFeed = this.data.searchOpen ? feed(previewNotebook, this.data.filter, nextQuery, true) : undefined;
+     const journal = nextTab === 'all' ? journalFeed(previewNotebook, this.journalLimit) : emptyJournal;
+     const selected = Math.max(0,next.tabs.findIndex(t=>t.id===nextTab));
+     const label = next.tabs[selected]?.name || '';
+-    const width = Math.ceil(Array.from(label).reduce((sum,c)=>sum+(/[^ -~]/.test(c)?11:6.5),0));
++    const width = Math.ceil(Array.from(label).reduce((sum,c)=>sum+(/[^ -~]/.test(c)?12:7.5),0));
+     const railWidth = Math.max(60,47+Math.min(74,width));
+     const groups = colonyGroups(previewNotebook,this.data.colonyArrival,nextTab);
+     this.setData({ ...next, journal, tab: nextTab, query: nextQuery,
+       historyResume:nextTab===this.data.tab&&groups.some(g=>g.items.some(i=>i.record.id===(this.data.historyResume as {anchor?:string}|null)?.anchor))?this.data.historyResume:null,
+       colonyGroups: groups, colonyCount: groups.reduce((sum,g)=>sum+g.count,0), colonyFeedCount:nextTab==='all'?this.notebook.notes.length:groups.find(g=>g.id===nextTab)?.count||0,
+-      colonyTabs: next.tabs, railWidth, railLeft:selected*45,
++      // Keep native image nodes untouched on selection, sync and media refresh.
++      ...(next.tabs.length !== this.data.colonyTabs.length || next.tabs.some((item,i)=>{
++        const old = this.data.colonyTabs[i];
++        return item.id!==old.id || item.name!==old.name || item.icon!==old.icon;
++      }) ? {colonyTabs:next.tabs} : {}),
++      railWidth, railLeft:selected*45,
+       total: this.notebook.notes.length, groupTotal: groups.length, customGroupTotal:this.notebook.groups.filter(g=>!isDefaultGroup(g.id)).length,
+       blockCount: this.notebook.notes.reduce((sum, n) => sum + n.blocks.length, 0),
+       trash: (this.notebook.trash || []).map(x => ({ id: x.note.id, title: x.note.title })),
+@@ -324,13 +331,19 @@
+   },
+   openSearch() {
+     if (this.data.failed) return;
+-    this.setData({ sheet: '', searchOpen: true, filter: 'all', searchFocus: false, query: '', searchFeed: feed(this.notebook, 'all', '', true) },
+-      () => this.setData({ searchFocus: true }));
++    const searchGroups=this.notebook.groups.filter(g=>!isDefaultGroup(g.id)).map(({id,name})=>({id,name}));
++    this.setData({sheet:'',searchOpen:true,filter:'all',searchFocus:false,query:'',searchGroups},
++      ()=>this.refresh(this.data.tab,'',()=>this.setData({searchFocus:true})));
+   },
+   closeSearch() { wx.hideKeyboard(); this.setData({ searchOpen: false, searchFocus: false, query: '', sheet: '' }); },
+   search(e: ValueEvent) { this.refresh(this.data.tab, e.detail.value); },
+   clearSearch() { this.refresh(this.data.tab, ''); },
+   searchBlur() { this.setData({ searchFocus: false }); },
++  pickSearchFilter(e:EventData) {
++    const id=String(ds(e).id);
++    if(!this.data.searchOpen||![...this.data.searchTypes,...this.data.searchGroups].some(g=>g.id===id))return;
++    this.setData({filter:id},()=>this.refresh());
++  },
+   searchFilters() {
+     const filters = ['all', ...types];
+     actions(filters.map(kind => [kind === 'all' ? '全部类型' : labels[kind as Kind], () => {
+@@ -353,7 +366,8 @@
+     try { identity = identityRepo.load(scope); } catch { /* do not write on fallback */ }
+     this.identityScope = scope;
+     this.identityEditScope = '';
+-    this.setData({ identity, identityDraft: null });
++    this.avatarTicket++;
++    this.setData({ identity, identityDraft: null, identityBusy:false });
+   },
+   openIdentity() {
+     if (this.data.sheet !== 'settings' || this.data.miniBusy) return;
+@@ -361,20 +375,59 @@
+     this.identityEditScope = this.profileScope();
+     this.setData({ identityDraft: { ...this.data.identity } });
+   },
+-  closeIdentity() { this.identityEditScope = ''; this.setData({ identityDraft: null }); },
++  closeIdentity() {
++    this.avatarTicket++;
++    this.identityEditScope = '';
++    this.setData({ identityDraft:null, identityBusy:false });
++  },
++  async chooseAvatarPhoto() {
++    const scope=this.identityEditScope;
++    if(!this.data.identityDraft || this.data.identityBusy || scope!==this.profileScope())return;
++    const ticket=++this.avatarTicket;
++    const current=()=>!this.pageClosed && ticket===this.avatarTicket && scope===this.profileScope();
++    this.setData({identityBusy:true});
++    try {
++      const result=await new Promise<WechatMiniprogram.ChooseMediaSuccessCallbackResult>((resolve,reject)=>
++        wx.chooseMedia({mediaType:['image'],count:1,sourceType:['album'],sizeType:['compressed'],success:resolve,fail:reject}));
++      const file=result.tempFiles[0];
++      if(!current()||!file||!this.data.identityDraft)return;
++      if(file.size>5*1024*1024){message('请选择 5 MB 以内的头像');return;}
++      this.setData({identityDraft:{...this.data.identityDraft,preset:'photo',avatar:file.tempFilePath}});
++    } catch(e) {
++      if(current()&&!/cancel/i.test(String((e as {errMsg?:string})?.errMsg)))message('无法读取照片，请检查相册权限');
++    } finally {if(current())this.setData({identityBusy:false});}
++  },
+   typeIdentity(e: ValueEvent) {
+-    if (this.data.identityDraft) this.setData({ identityDraft: { ...this.data.identityDraft, nickname: e.detail.value } });
++    if (!this.data.identityBusy && this.data.identityDraft) this.setData({ identityDraft: { ...this.data.identityDraft, nickname: e.detail.value } });
+   },
+   pickIdentity(e: EventData) {
+-    if (this.data.identityDraft) this.setData({ identityDraft: selectOceanIdentity(this.data.identityDraft, String(ds(e).id)) });
+-  },
+-  saveIdentity() {
+-    if (!this.data.identityDraft || this.identityEditScope !== this.profileScope()) { this.closeIdentity(); return; }
++    if (!this.data.identityBusy && this.data.identityDraft) this.setData({ identityDraft: selectOceanIdentity(this.data.identityDraft, String(ds(e).id)) });
++  },
++  async saveIdentity() {
++    if(this.data.identityBusy)return;
++    const scope=this.identityEditScope,draft=this.data.identityDraft;
++    if(!draft||scope!==this.profileScope()){this.closeIdentity();return;}
++    const ticket=++this.avatarTicket;
++    let saved='';
+     try {
+-      const identity = identityRepo.save(this.identityEditScope, this.data.identityDraft);
+-      this.setData({ identity });
++      if(draft.preset==='photo'&&draft.avatar!==this.data.identity.avatar){
++        this.setData({identityBusy:true});
++        saved=await keep(draft.avatar);
++        if(this.pageClosed||ticket!==this.avatarTicket||scope!==this.profileScope()){
++          discardFile(saved);return;
++        }
++      }
++      const identity=identityRepo.save(scope,saved?{...draft,avatar:saved}:draft);
++      saved='';
++      this.setData({identity});
+       this.closeIdentity();
+-    } catch { message('无法保存资料，请重试'); }
++    } catch {
++      if(saved)discardFile(saved);
++      if(!this.pageClosed&&ticket===this.avatarTicket){
++        this.setData({identityBusy:false,identityDraft:draft.preset==='photo'?{...this.data.identity,nickname:draft.nickname}:draft});
++        message('无法保存资料，请重试');
++      }
++    }
+   },
+   aboutCornotes() {
+     this.setData({aboutOpen:true});
+--- a/miniprogram/pages/index/index.wxml
++++ b/miniprogram/pages/index/index.wxml
+@@ -21,8 +21,8 @@
+         <view class="tab-track">
+           <view class="rail-glass" aria-hidden="true" style="transform:translateX({{railLeft}}px);width:{{railWidth}}px"></view>
+           <button wx:for="{{colonyTabs}}" wx:key="id" id="nav-{{item.id}}" style="width:{{tab === item.id ? railWidth : 39}}px" class="tab {{tab === item.id ? 'tab-active' : ''}}"
+-            data-id="{{item.id}}" bindtap="tapTab" bindlongpress="groupMenu" hover-class="tab-pressed" aria-label="{{item.name}}{{tab === item.id ? '，已选中' : ''}}">
+-            <template is="flat-icon" data="{{name:item.icon,className:'tab-glyph'}}"/><text class="tab-label">{{item.name}}</text>
++            data-id="{{item.id}}" bindtap="tapTab" bindlongpress="groupMenu" hover-class="none" aria-label="{{item.name}}{{tab === item.id ? '，已选中' : ''}}">
++            <image class="tab-glyph" aria-hidden="true" mode="aspectFit" src="/assets/v29/icons/{{item.icon}}.png"/><text class="tab-label">{{item.name}}</text>
+           </button>
+         </view>
+       </scroll-view>
+@@ -56,8 +56,15 @@
+           <button wx:if="{{query}}" class="clear" bindtap="clearSearch" aria-label="清除关键词">×</button>
+         </view>
+       </view>
+-      <view class="search-context" wx:if="{{filter === 'all'}}">搜索文字、图片说明、链接和视频备注</view>
+-      <button class="search-context filter-context" wx:else bindtap="searchFilters">按内容类型筛选 · 更改</button>
++      <view class="search-types">
++        <button wx:for="{{searchTypes}}" wx:key="id" class="search-chip {{filter === item.id ? 'search-chip-active' : ''}}" data-id="{{item.id}}" bindtap="pickSearchFilter">{{item.name}}</button>
++      </view>
++      <scroll-view wx:if="{{searchGroups.length}}" class="search-group-rail" scroll-x enhanced="{{true}}" show-scrollbar="{{false}}">
++        <view class="search-group-chips">
++          <button wx:for="{{searchGroups}}" wx:key="id" class="search-chip {{filter === item.id ? 'search-chip-active' : ''}}" data-id="{{item.id}}" bindtap="pickSearchFilter">{{item.name}}</button>
++        </view>
++      </scroll-view>
++      <view class="search-context">搜索正文、来源、链接和分组</view>
+       <view class="view-head search-head"><text>{{searchFeed.heading}}</text><text class="count">{{searchFeed.count}} 项</text></view>
+       <template is="feed-items" data="{{s:searchFeed,prefix:'result',query:query}}"/>
+     </view>
+@@ -185,16 +192,16 @@
+       <view class="personal-sheet-head"><text>个人资料</text><button bindtap="closeIdentity" aria-label="关闭">×</button></view>
+       <scroll-view class="personal-sheet-scroll" scroll-y enhanced="{{true}}" show-scrollbar="{{false}}">
+         <view class="personal-edit-preview">
+-          <image class="personal-avatar" src="{{identityDraft.avatar}}" mode="aspectFill" aria-hidden="true"/>
+-          <view class="personal-copy"><label for="identity-name">昵称</label><input id="identity-name" value="{{identityDraft.nickname}}" maxlength="24" bindinput="typeIdentity" placeholder="输入你的昵称"/></view>
+-        </view>
+-        <view class="personal-picker-label">选一个海底身份</view>
++          <button class="personal-avatar" bindtap="chooseAvatarPhoto" disabled="{{identityBusy}}" aria-label="从相册选择头像"><image src="{{identityDraft.avatar}}" mode="aspectFill" aria-hidden="true"/></button>
++          <view class="personal-copy"><label for="identity-name">昵称</label><input disabled="{{identityBusy}}" id="identity-name" value="{{identityDraft.nickname}}" maxlength="24" bindinput="typeIdentity" placeholder="输入你的昵称"/></view>
++        </view>
++        <view class="avatar-choice"><text class="personal-picker-label">选一个海底身份</text><button class="avatar-album" disabled="{{identityBusy}}" bindtap="chooseAvatarPhoto" hover-class="pressed">从相册选择</button></view>
+         <view class="personal-picker">
+-          <button wx:for="{{oceanPresets}}" wx:key="id" class="personal-option {{identityDraft.preset === item.id ? 'personal-option-active' : ''}}" data-id="{{item.id}}" bindtap="pickIdentity" aria-label="{{item.nickname}}{{identityDraft.preset === item.id ? '，已选中' : ''}}">
++          <button wx:for="{{oceanPresets}}" wx:key="id" class="personal-option {{identityDraft.preset === item.id ? 'personal-option-active' : ''}}" data-id="{{item.id}}" disabled="{{identityBusy}}" bindtap="pickIdentity" aria-label="{{item.nickname}}{{identityDraft.preset === item.id ? '，已选中' : ''}}">
+             <image src="{{item.avatar}}" mode="aspectFill" aria-hidden="true"/><text>{{item.nickname}}</text>
+           </button>
+         </view>
+-        <button class="personal-save" bindtap="saveIdentity" hover-class="pressed">保存资料</button>
++        <button class="personal-save" disabled="{{identityBusy}}" bindtap="saveIdentity" hover-class="pressed">保存资料</button>
+       </scroll-view>
+     </view>
+   </view>
+@@ -202,7 +209,7 @@
+   <view wx:if="{{sheet === 'settings' && aboutOpen}}" class="personal-edit-mask" bindtap="closeAbout">
+     <view class="personal-sheet" catchtap="noop">
+       <view class="personal-sheet-head"><text>关于珊瑚记</text><button bindtap="closeAbout" aria-label="关闭">×</button></view>
+-      <view class="personal-about">每一份记忆，都在生长。<text>{{publicBuild ? '此版本的新收录仍在本机保存。绑定公众号后可接收文字。' : '当前是本地开发预览，不会上传记录或媒体。'}}</text></view>
++      <view class="personal-about">每一份记忆，都在生长。<text>{{publicBuild ? '微信登录后可同步记录。自选头像仅保存在当前设备。' : '当前是本地开发预览，不会上传记录或媒体。'}}</text></view>
+       <view class="personal-row"><label for="motion-switch">减少动效</label><switch id="motion-switch" class="pref-switch" color="#FF765B" checked="{{reduced}}" disabled="{{systemReduced}}" bindchange="toggleMotion"/></view>
+       <button wx:if="{{publicBuild}}" class="personal-row" bindtap="openPrivacy"><text>用户隐私保护指引</text><image class="personal-chevron" src="/assets/v30-profile/chev.png" aria-hidden="true"/></button>
+     </view>
+@@ -246,16 +253,19 @@
+         </button>
+       </view>
+       <button class="editor-groups" bindtap="assignDraft"><text>归入分组</text><text class="one-line">{{draftAutoNames && draftGroupNames ? draftAutoNames + '、' + draftGroupNames : draftAutoNames || draftGroupNames || '自动归类'}}</text></button>
+-      <button id="save-anchor" class="editor-save" disabled="{{busy || gathering}}" bindtap="saveEditor" hover-class="save-pressed">收进珊瑚簇<template is="icon" data="{{name:'coral',tone:'white'}}"/></button>
++      <button id="save-anchor" class="editor-save" disabled="{{busy || gathering}}" bindtap="saveEditor" hover-class="save-pressed">收进珊瑚簇</button>
+     </view>
+   </view>
+ 
+   <view wx:if="{{sheet === 'group' || sheet === 'assign' || sheet === 'video'}}" class="overlay">
+     <view class="shade" bindtap="closeSheet" catchtouchmove="noop"></view>
+-    <scroll-view class="sheet" scroll-y enhanced="{{true}}" show-scrollbar="{{false}}">
+-      <view class="sheet-inner">
++    <view wx:if="{{sheet !== 'video'}}" class="sheet group-sheet">
++      <view class="group-sheet-header">
+         <view class="handle"></view>
+         <view class="sheet-head"><text>{{sheet === 'group' ? (renaming ? '重命名分组' : '新建分组') : sheet === 'assign' ? '加入分组' : '视频'}}</text><button bindtap="closeSheet" aria-label="关闭">×</button></view>
++      </view>
++      <scroll-view class="group-sheet-scroll" scroll-y enhanced="{{true}}" show-scrollbar="{{false}}">
++        <view class="group-sheet-body">
+         <block wx:if="{{sheet === 'group'}}">
+           <input class="group-name" maxlength="18" value="{{groupForm.name}}" placeholder="例如：摄影参考、学习视频…" bindinput="typeGroup" aria-label="分组名称"/>
+           <view wx:if="{{!renaming}}" class="section-label">选择这个分组的内容类型</view>
+@@ -269,16 +279,25 @@
+               data-id="{{item.id}}" bindtap="pickGroupIcon" aria-label="{{item.name}}{{item.id === groupForm.icon ? '，已选中' : ''}}"><template is="flat-icon" data="{{name:item.id}}"/></button></view></view>
+           <block wx:if="{{!renaming}}" wx:for="{{groupTypes}}" wx:key="id"><view wx:if="{{item.id === groupForm.kind}}" class="sheet-hint">{{item.hint}}</view></block>
+           <view wx:if="{{groupError}}" class="form-error">{{groupError}}</view>
+-          <button class="sheet-submit" bindtap="submitGroup">{{renaming ? '保存名称' : '创建分组'}}</button>
+         </block>
+         <block wx:elif="{{sheet === 'assign'}}">
+           <view wx:if="{{!assignOptions.length}}" class="sheet-hint">还没有适合此内容的分组。</view>
+           <button wx:for="{{assignOptions}}" wx:key="id" class="assign-row" data-id="{{item.id}}" bindtap="toggleAssignment">
+             <template is="flat-icon" data="{{name:item.icon}}"/><text>{{item.name}}</text><view class="check {{item.checked ? 'checked' : ''}}">{{item.checked ? '✓' : ''}}</view>
+           </button>
+-          <button class="sheet-submit" bindtap="saveAssignment">完成</button><button class="sheet-add plain" bindtap="newGroup">＋ 新建分组</button>
+         </block>
+-        <block wx:elif="{{video}}">
++        </view>
++      </scroll-view>
++      <view class="group-sheet-footer {{sheet === 'assign' ? 'assign-footer' : ''}}">
++        <block wx:if="{{sheet === 'group'}}"><button class="sheet-submit" bindtap="submitGroup">{{renaming ? '保存名称' : '创建分组'}}</button></block>
++        <block wx:if="{{sheet === 'assign'}}"><button class="sheet-submit" bindtap="saveAssignment">完成</button><button class="sheet-add plain" bindtap="newGroup">＋ 新建分组</button></block>
++      </view>
++    </view>
++    <scroll-view wx:else class="sheet" scroll-y enhanced="{{true}}" show-scrollbar="{{false}}">
++      <view class="sheet-inner">
++        <view class="handle"></view>
++        <view class="sheet-head"><text>{{sheet === 'group' ? (renaming ? '重命名分组' : '新建分组') : sheet === 'assign' ? '加入分组' : '视频'}}</text><button bindtap="closeSheet" aria-label="关闭">×</button></view>
++        <block wx:if="{{video}}">
+           <video wx:if="{{!videoError}}" class="native-video" src="{{video.src}}" poster="{{video.cover}}" binderror="failedVideo"/>
+           <view wx:else class="form-error">暂时无法播放此视频。</view>
+           <text wx:if="{{video.caption}}" class="detail-caption">{{video.caption}}</text>
+--- a/miniprogram/pages/index/index.wxss
++++ b/miniprogram/pages/index/index.wxss
+@@ -355,17 +355,29 @@
+ .home-inner .tab-track {position:relative;padding:3px 0;min-height:50px}
+ .home-inner .tab {
+   box-sizing:border-box;min-width:0;height:44px;flex:none;padding:0;
+-  background:linear-gradient(151deg,rgba(255,255,255,.66),rgba(255,255,255,.38) 66%,rgba(255,255,255,.10));
+-  border:1px solid rgba(255,255,255,.60);border-bottom-color:transparent;border-radius:13px;
+-  transition:width .32s cubic-bezier(.2,.8,.2,1),transform .15s;
+-}
+-.home-inner .tab-active {background:transparent;border-color:transparent}
+-.home-inner .tab-glyph,.home-inner .tab-active .tab-glyph {width:23px;height:23px;flex:none}
+-.home-inner .tab-active .tab-label {min-width:0;max-width:74px}
++  background:linear-gradient(155deg,#fff 5%,#f0f3ef 90%);
++  border:1px solid #d5ded6;border-radius:13px;
++  box-shadow:inset 0 1px 0 #fff,0 1px 2px rgba(37,71,55,.08);
++  overflow:hidden;transition:width .32s cubic-bezier(.2,.8,.2,1);
++}
++/* Keep glyphs still while the outer tile expands. Only the label fades. */
++.home-inner .tab-active {color:#203e33}
++.home-inner .tab .tab-glyph {
++  position:absolute;z-index:2;left:7px;top:9.5px;width:23px;height:23px;
++  transform:none;transition:none;pointer-events:none;
++}
++.home-inner .tab .tab-label {
++  position:absolute;z-index:2;left:36px;top:11px;line-height:20px;
++  max-width:74px;margin:0;font-size:11px;font-weight:620;opacity:0;
++  pointer-events:none;transition:opacity .08s linear;
++}
++.home-inner .tab-active .tab-label {opacity:1;transition:opacity .14s ease .10s}
++.reduced .home-inner .tab .tab-label {transition:none}
+ .rail-glass {
+-  position:absolute;top:3px;left:0;height:44px;pointer-events:none;border-radius:15px;
+-  border:1px solid rgba(255,255,255,.62);border-bottom-color:transparent;
+-  background:radial-gradient(ellipse at 50% 0%,rgba(255,255,255,.72),rgba(255,255,255,0) 58%),linear-gradient(170deg,rgba(255,255,255,.66),rgba(255,255,255,.50) 60%,rgba(255,255,255,.19));
++  position:absolute;z-index:1;top:3px;left:0;height:44px;pointer-events:none;border-radius:13px;
++  border:1px solid #96b9a7;
++  background:linear-gradient(160deg,#e7f4ec,#c9e4d6);
++  box-shadow:inset 0 1px 0 rgba(255,255,255,.85),0 1px 3px rgba(37,71,55,.14);
+   transition:transform .35s cubic-bezier(.22,.85,.23,1),width .3s cubic-bezier(.2,.8,.2,1);
+ }
+ .reduced .rail-glass,.reduced .home-inner .tab {transition:none}
+@@ -374,3 +386,145 @@
+ .account-code {padding:12px 0 0 34px;border-bottom:1px solid #eff1ed;color:#68786d;font-size:12px;line-height:1.6}
+ .account-code-actions {display:flex;justify-content:space-between;color:#43594c;font-weight:560}
+ .account-code-actions button {min-height:44px}
++
++/* V24 typography, secondary pages and action controls */
++.view-head,.colony-feed-title { font-size:18px; font-weight:680; line-height:1.4; }
++.count,.colony-feed-meta,.record-meta,.group-tags,.type-date,.link-source,.video-note,.mini-note,.detail-meta,.detail-url { font-size:12px; color:#68786D; line-height:1.5; }
++.record .rt { font-size:16px; line-height:1.5; max-height:3em; font-weight:650; margin-bottom:8px; }
++.record .txt { font-size:15px; line-height:1.7; max-height:6.8em; color:#465148; }
++.record .txt.text-expanded,.type-body.text-expanded { max-height:none; }
++.type-body { font-size:15px; line-height:1.7; max-height:6.8em; }
++.detail-body { font-size:15px; line-height:1.8; }
++.mini-title,.video-title,.link-title { font-size:14px; line-height:1.5; font-weight:620; }
++.link-note,.detail-caption,.empty,.colony-empty,.colony-empty text,.search-context,.personal-label,.personal-edit,.section-label,.sheet-hint,.editor-help,.block-top,.block-url,.editor-groups,.smartline,.smartline .plain,.auth-field text,.auth-placeholder,.auth-register-link,.auth-account-info,.assign-row .assign-partial,.clip-description,.clip-eyebrow { font-size:13px; color:#68786D; }
++.expand-text { font-size:13px; color:#426853; min-height:36px; }
++.empty,.colony-empty { line-height:1.75; }
++.colony-empty text { margin-top:8px; }
++.detail-title,.editor-title { font-size:24px; font-weight:700; }
++.editor-title { line-height:1.4; }
++.sheet-head,.personal-sheet-head,.clip-title { font-size:20px; font-weight:680; line-height:1.4; }
++.personal-name { font-size:24px; line-height:30px; }
++.personal-growth,.auth-intro { font-size:14px; line-height:1.65; }
++.personal-row,.setting-row,.assign-row text,.group-name,.block-field,.smart-input { font-size:15px; }
++.personal-option { font-size:12px; }
++/* Spacing and corners: preserve 22px homepage gutters and full-bleed fish canvas. */
++.page-inner { padding:24px 24px 40px; }
++.home-upper { padding-top:24px; padding-bottom:9px; }
++.home-lower { padding-top:24px; padding-bottom:40px; }
++.colony-feed-head { margin-bottom:16px; }
++.record,.home-lower .record,.typed-text,.typed-link { border-radius:20px; background:#F8F8F5; padding:16px; margin-bottom:12px; }
++.record-meta { margin-top:16px; gap:8px; }
++.mini-gallery { gap:8px; margin-top:12px; }
++.mini-photo,.video-mini,.edit-media { border-radius:12px; }
++.gallery-item,.video-cover,.detail-photo,.detail-video { border-radius:16px; }
++.sub-link,.sub-video { border-radius:12px; padding:12px; gap:8px; margin-top:12px; }
++.typed-link { gap:12px; }
++.masonry { gap:8px; }
++.list-video { gap:12px; }
++.detail-block { margin-bottom:16px; }
++.detail-title { margin:16px 0 24px; }
++.detail-link,.raw,.smartbox,.edit-block { border-radius:16px; padding:16px; }
++.search-entry { border-radius:16px; padding:0 12px; gap:8px; }
++.search-types { gap:8px; margin-top:12px; }
++.search-chip { height:40px; border-radius:12px; }
++.search-context { margin:12px 0 24px; }
++.editor-inner { padding:24px 24px 40px; }
++.editor-head { padding:0 24px; font-size:16px; }
++.editor-foot { padding:12px 24px calc(24px + var(--extra)); }
++.editor-help { line-height:1.5; margin-bottom:16px; }
++.edit-block { margin-bottom:12px; }
++.block-top { margin-bottom:8px; }
++.personal-panel { padding-top:24px; padding-bottom:32px; }
++.personal-section { margin-bottom:24px; }
++.personal-row { min-height:56px; padding:12px 0; }
++.personal-label { margin-bottom:4px; }
++.personal-edit { min-height:32px; line-height:32px; }
++.personal-sheet { border-radius:28px 28px 0 0; padding-top:16px; }
++.personal-picker { gap:8px; }
++.personal-option { border-radius:12px; }
++.auth-field { gap:8px; margin-bottom:16px; }
++.auth-field input,.personal-edit-preview input { font-size:15px; border-radius:12px; }
++/* Action controls and consistent states; no new shadows or gradients. */
++.plain,.back,.tool-button { font-size:13px; min-height:44px; }
++.tool-button { gap:4px; padding:8px 2px; }
++.tool-button .glyph { width:18px; height:18px; }
++.dock-side,.dock-capture { font-size:12px; }
++.dock-side { color:#68786D; }
++.dock-active { color:#1E2422; }
++.dock-capture { color:#A65040; }
++.editor-save,.sheet-submit,.clip-buttons .clip-confirm { color:#1E2422; background:#FF765B; font-size:15px; font-weight:650; }
++.editor-save,.sheet-submit,.clip-buttons button,.personal-save { border-radius:16px; display:flex; align-items:center; justify-content:center; text-align:center; line-height:1.4; }
++.editor-save,.sheet-submit,.clip-buttons button { min-height:48px; }
++.personal-save { min-height:48px; font-size:15px; font-weight:650; }
++.sheet-head button,.personal-sheet-head button { width:44px; min-height:44px; display:flex; align-items:center; justify-content:center; color:#68786D; }
++.group-sheet-header .sheet-head { margin-bottom:12px; }
++.group-sheet-footer .sheet-submit { height:49px; min-height:49px; }
++.group-name { border-radius:16px; }
++.kind-grid { gap:8px; }
++.kind { border-radius:12px; font-size:12px; color:#526457; gap:8px; min-height:80px; }
++.kind.option-active,.icon-option.option-active { background:#FFF0EB; color:#8D3C2C; }
++.icon-track { gap:8px; }
++.icon-option { border-radius:12px; }
++.assign-row { margin-bottom:8px; padding:12px; border-radius:12px; min-height:48px; }
++.assign-row .assign-partial { font-size:12px; }
++.checked { color:#1E2422; }
++.clip-title { margin:12px 0 8px; }
++.clip-panel { padding-top:20px; }
++.clip-buttons { gap:8px; margin-top:16px; }
++.clip-buttons button { font-size:14px; }
++.clip-buttons .clip-confirm { font-size:14px; }
++.toast { font-size:13px; max-width:calc(100% - 32px); white-space:normal; text-align:center; }
++@media(max-width:360px) {
++  .brand-name { font-size:22px; }
++  .personal-name { font-size:22px; line-height:28px; }
++  .search-types { gap:4px; }
++  .search-chip { font-size:12px; }
++  .kind-grid { gap:4px; }
++  .kind { font-size:11px; }
++  .icon-track { gap:5px; }
++  .editor-foot { padding-left:16px; padding-right:16px; }
++  .tool-button { font-size:12px; }
++}
++
++.editor-save,.sheet-submit,.clip-buttons .clip-confirm{background:#FF765B;color:#FFFFFF;}
++.checked,.batch-chosen .batch-check{background:#FF765B;color:#FFFFFF;border-color:#FF765B;}
++.personal-panel .personal-row { border:0; min-height:56px; padding:12px 0; }
++.personal-panel .personal-section { margin-bottom:28px; }
++.personal-panel .personal-label { margin-bottom:8px; }
++.personal-panel .setting-row { border:0; background:transparent; padding:10px 0; margin:0; min-height:48px; }
++.personal-sheet .personal-option { border:0; }
++.personal-sheet .personal-option-active { background:#DDECE5; }
++.home-inner {padding:0}
++.personal-page {padding:28px 22px 0}
++.personal-option,.personal-option text,.personal-save,.editor-save,.sheet-submit,.kind,.tool-button,.corn-fish-choice {text-align:center}
++.personal-option text {display:block;width:100%;line-height:1.4}
++.personal-option image {flex:none}
++.personal-sheet-scroll {height:62vh;max-height:438px}
++.personal-edit-preview {margin-bottom:4px}
++.avatar-choice {display:flex;align-items:center;justify-content:space-between}
++.avatar-album {display:flex;align-items:center;justify-content:center;min-height:44px;font-size:13px;font-weight:600;color:#426853}
++.personal-picker {margin-top:4px}
++.personal-sheet .personal-save {display:flex;align-items:center;justify-content:center;padding:0 12px;height:48px;line-height:1.4}
++.home-inner .tab .tab-label {font-size:12px}
++
++.group-sheet { height: 548px; display: flex; flex-direction: column; overflow: hidden; }
++.group-sheet-header { flex: none; padding: 10px 24px 0; }
++.group-sheet-header .handle { margin-bottom: 14px; }
++.group-sheet-header .sheet-head { margin-bottom: 12px; }
++.group-sheet-scroll { display: block; width: 100%; height: 0; min-height: 0; flex: 1 1 0%; }
++.group-sheet-body { padding: 0 24px 12px; }
++.group-sheet-footer { flex: none; background: #fff; padding: 8px 24px calc(18px + var(--extra)); }
++.group-sheet-footer.group-keyboard-open { padding-bottom: 8px; }
++.group-sheet-footer .sheet-submit { margin: 0; padding: 0; height: 49px; line-height: normal; display: flex; align-items: center; justify-content: center; }
++.group-sheet-footer .form-error { padding: 0 0 6px; }
++.search-chip { flex:1; min-width:0; border-radius:12px; height:36px; display:flex; align-items:center; justify-content:center; font-size:13px; color:#59675e; background:#F8F8F5; }
++.search-chip-active { background:#DDECE5; color:#1E2422; font-weight:650; }
++.assign-footer .sheet-add { min-height:40px; justify-content:center; align-items:center; }
++.search-types{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px;align-items:stretch;}
++.search-types .search-chip,.search-group-chips .search-chip{margin:0;box-sizing:border-box;min-width:0;line-height:1.2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
++.search-types .search-chip{width:100%;padding:0 2px;}
++.search-group-rail{display:block;width:100%;height:48px;margin:8px 0;white-space:nowrap;}
++.search-group-chips{display:inline-flex;flex-wrap:nowrap;gap:8px;padding:2px 1px;height:44px;box-sizing:border-box;}
++.search-group-chips .search-chip{flex:0 0 auto;width:auto;min-width:52px;max-width:180px;padding:0 12px;}
++.search-types .search-chip,.search-group-chips .search-chip {height:40px}
++@media(max-width:360px){.smartline {flex-wrap:wrap}.smartline>text {width:100%}.search-chip {font-size:12px}}
+--- a/miniprogram/core/identity.ts
++++ b/miniprogram/core/identity.ts
+@@ -13,6 +13,14 @@
+   const preset = presetFor(id);
+   return { preset: preset.id, nickname: clean(nickname) || preset.nickname, avatar: preset.avatar };
+ };
++// Only persist account-local saved files, never a remote URL or album temp path.
++function restore(data?: Partial<Identity>):Identity {
++  if(data?.preset==='photo' && typeof data.avatar==='string' &&
++    /^(?:wxfile:\/\/|https?:\/\/(?:usr|store)\/)/.test(data.avatar)){
++    return {preset:'photo',nickname:clean(data.nickname)||'珊瑚记用户',avatar:data.avatar};
++  }
++  return make(data?.preset,data?.nickname);
++}
+ export const defaultIdentity = () => make();
+ export function selectOceanIdentity(current: Identity, id: string) {
+   if (!oceanPresets.some(p => p.id === id)) return current;
+@@ -23,11 +31,12 @@
+   return {
+     load(scope: string) {
+       const data = storage.read(key(scope)) as Partial<Identity> | undefined;
+-      return make(data?.preset, data?.nickname);
++      return restore(data);
+     },
+     save(scope: string, draft: Identity) {
+-      const identity = make(draft.preset, draft.nickname);
+-      storage.write(key(scope), { preset: identity.preset, nickname: identity.nickname });
++      const identity = restore(draft);
++      if(draft.preset==='photo' && identity.preset!=='photo')throw Error('invalid local avatar');
++      storage.write(key(scope), identity.preset==='photo'?identity:{ preset: identity.preset, nickname: identity.nickname });
+       return identity;
+     },
+   };
+--- a/tests/page.test.cjs
++++ b/tests/page.test.cjs
+@@ -383,3 +383,62 @@
+  for(const group of page.data.colonyGroups){page.focusColony({detail:{id:group.id}});assert.equal(page.data.tab,group.id);assert.equal(page.data.count,0);assert.equal(page.data.navAnchor,'');}
+  assert.equal(storage.has('staring:v1:notebook:blank'),false);page.onUnload();
+ });
++
++test('photo avatar persists only on save, survives reload and stays in its account',async()=>{
++  const {page,storage}=mount();
++  page.openSettings();page.openIdentity();
++  await page.chooseAvatarPhoto();
++  assert.equal(page.data.identityDraft.preset,'photo');
++  assert.equal(storage.size,0);
++  page.closeIdentity();
++  assert.equal(page.data.identity.preset,'whale');
++  page.openIdentity();await page.chooseAvatarPhoto();await page.saveIdentity();
++  assert.equal(page.data.identity.avatar,'wxfile://tmp:first');
++  const reload=mount(storage).page;
++  assert.equal(reload.data.identity.avatar,page.data.identity.avatar);
++  reload.changeAccount('blank');
++  assert.equal(reload.data.identity.preset,'whale');
++  reload.changeAccount('sample');reload.openSettings();reload.openIdentity();
++  reload.pickIdentity(event({id:'jelly'}));await reload.saveIdentity();
++  assert.equal(mount(storage).page.data.identity.preset,'jelly');
++});
++test('failed photo save preserves profile and discards only the unsaved copy',async()=>{
++  const {page,storage,log}=mount();
++  page.openSettings();page.openIdentity();await page.chooseAvatarPhoto();
++  log.failWrites=true;await page.saveIdentity();
++  assert.equal(page.data.identity.preset,'whale');
++  assert.deepEqual(log.deleted,['wxfile://tmp:first']);
++  assert.equal(storage.size,0);
++  assert.equal(page.data.identityBusy,false);
++});
++test('late photo picker response cannot modify a reopened draft',async()=>{
++  const {page}=mount();page.openSettings();page.openIdentity();
++  let resolve;
++  wx.chooseMedia=o=>{resolve=o.success};
++  const pending=page.chooseAvatarPhoto();
++  page.closeIdentity();page.openIdentity();
++  resolve({tempFiles:[{tempFilePath:'temp-late'}]});await pending;
++  assert.equal(page.data.identityDraft.preset,'whale');
++  assert.equal(page.data.identityBusy,false);
++});
++test('tab navigation reuses icon rows and capture submit stays text only',()=>{
++  const {page}=mount();
++  const tabs=page.data.colonyTabs;
++  for(const id of ['image','text','link','video','all']){
++    page.tapTab(event({id}));assert.equal(page.data.colonyTabs,tabs);
++    assert.equal(page.data.railLeft,tabs.findIndex(t=>t.id===id)*45);
++  }
++  const markup=readFileSync(resolve(__dirname,'../dist/pages/index/index.wxml'),'utf8');
++  assert.match(markup,/id="save-anchor"[^>]*>收进珊瑚簇<\/button>/);
++});
++test('search chips filter results without changing the home selection',()=>{
++  const {page}=mount();
++  page.tapTab(event({id:'link'}));page.openSearch();
++  assert.equal(page.data.searchTypes.length,5);
++  for(const id of ['text','image','video','link']){
++    page.pickSearchFilter(event({id}));
++    assert.equal(page.data.searchFeed.mode,id);
++    assert.equal(page.data.tab,'link');
++  }
++  page.closeSearch();assert.equal(page.data.tab,'link');
++});
